@@ -13,9 +13,9 @@ interface TopBarProps {
 }
 
 const VIEW_LABELS: Record<ActiveView, { title: string; subtitle: string }> = {
-  chat: { title: 'Real-Time AI Assistant', subtitle: 'WebSocket Streaming · Helpdesk · Analysis · MCP' },
-  helpdesk: { title: 'HR / IT Helpdesk', subtitle: 'Live ticket dashboard & editable knowledge base' },
-  analysis: { title: 'Problem Analysis Mode', subtitle: 'Structured step-by-step reasoning via Gemini' },
+  chat: { title: 'QELVARA Chat', subtitle: 'Real-time WebSocket streaming & Gemini intelligence' },
+  helpdesk: { title: 'HR / IT Helpdesk', subtitle: 'Live ticket dashboard & editable policy base' },
+  analysis: { title: 'Problem Analysis', subtitle: 'Structured step-by-step reasoning' },
   mcp: { title: 'MCP Plugin Hub', subtitle: 'Gmail · WhatsApp · Instagram confirmation gate' },
 };
 
@@ -31,58 +31,60 @@ export function TopBar({
 }: TopBarProps) {
   const info = VIEW_LABELS[activeView];
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-800/75 bg-[#080c15]/80 px-4 backdrop-blur-xl sm:px-6">
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="flex h-[72px] shrink-0 items-center justify-between gap-4 border-b border-[#6B587C]/45 bg-[#2C2830] px-5 sm:px-8">
+      <div className="flex items-center gap-3.5 min-w-0">
         <button
           onClick={onOpenSidebar}
-          className="rounded-xl border border-slate-800 bg-slate-900/70 p-2 text-slate-300 lg:hidden"
+          className="rounded-xl border border-[#6B587C]/60 bg-[#362E3E] p-2 text-[#F7F5F9] lg:hidden"
           aria-label="Open menu"
         >
           <Menu className="h-4 w-4" />
         </button>
         <div className="min-w-0">
-          <h2 className="truncate font-display text-sm font-semibold text-white sm:text-base">{info.title}</h2>
-          <p className="hidden truncate text-[11px] text-slate-400 sm:block">{info.subtitle}</p>
+          <h2 className="truncate font-display text-base font-semibold tracking-tight text-[#F7F5F9] sm:text-lg">
+            {info.title}
+          </h2>
+          <p className="hidden truncate text-xs text-[#C8C0D0]/85 sm:block">{info.subtitle}</p>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         {pendingDraftsCount > 0 && (
           <button
             onClick={onJumpToMcp}
-            className="hidden items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-500/25 md:inline-flex"
+            className="hidden items-center gap-2 rounded-full border border-[#F3BF4C] bg-[#F3BF4C]/12 px-3.5 py-1.5 text-[11px] font-semibold text-[#F3BF4C] transition hover:bg-[#F3BF4C]/22 md:inline-flex"
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
-            {pendingDraftsCount} draft{pendingDraftsCount > 1 ? 's' : ''} awaiting confirm
+            <span className="h-1.5 w-1.5 rounded-full bg-[#F3BF4C] animate-pulse" />
+            {pendingDraftsCount} draft{pendingDraftsCount > 1 ? 's' : ''} to confirm
           </button>
         )}
 
         <button
           onClick={onOpenSettings}
-          className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition sm:inline-flex ${
+          className={`hidden items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-medium transition sm:inline-flex ${
             config.geminiConfigured
-              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20'
-              : 'border-amber-500/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
+              ? 'border-[#6B587C] bg-[#362E3E] text-[#F7F5F9] hover:border-[#F3BF4C]'
+              : 'border-[#F3BF4C] bg-[#F3BF4C]/15 text-[#F3BF4C]'
           }`}
         >
-          <span className={`h-1.5 w-1.5 rounded-full ${config.geminiConfigured ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${config.geminiConfigured ? 'bg-[#F3BF4C]' : 'bg-[#C8C0D0]'}`} />
           {config.geminiConfigured ? config.geminiModel : 'Add Gemini Key'}
         </button>
 
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium ${
             wsConnected
-              ? 'border-cyan-500/35 bg-cyan-500/12 text-cyan-200'
-              : 'border-rose-500/35 bg-rose-500/12 text-rose-200'
+              ? 'border-[#6B587C]/70 bg-[#362E3E] text-[#C8C0D0]'
+              : 'border-[#F3BF4C]/70 bg-[#231F27] text-[#F3BF4C]'
           }`}
         >
-          {wsConnected ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-          <span className="hidden md:inline">{wsConnected ? 'WS Live' : 'Offline'}</span>
+          {wsConnected ? <Wifi className="h-3 w-3 text-[#F3BF4C]" /> : <WifiOff className="h-3 w-3 text-[#F3BF4C]" />}
+          <span className="hidden md:inline">{wsConnected ? 'Live' : 'Offline'}</span>
         </span>
 
         <button
           onClick={onOpenVoice}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-md shadow-cyan-500/15 transition hover:brightness-110"
+          className="gold-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
         >
           <Mic className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Voice</span>
@@ -90,7 +92,7 @@ export function TopBar({
 
         <button
           onClick={onOpenSettings}
-          className="rounded-xl border border-slate-800 bg-slate-900/75 p-2 text-slate-300 transition hover:border-slate-600 hover:text-white"
+          className="rounded-xl border border-[#6B587C]/60 bg-[#362E3E] p-2.5 text-[#C8C0D0] transition hover:border-[#F3BF4C] hover:text-[#F3BF4C]"
           aria-label="Engine settings"
         >
           <Settings className="h-4 w-4" />

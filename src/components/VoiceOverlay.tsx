@@ -61,7 +61,6 @@ export function VoiceOverlay({
   const rafRef = useRef<number | null>(null);
   const playerRef = useRef<PcmAudioPlayer | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  // Snapshot message id present when Voice Studio opens so old replies are NEVER re-spoken!
   const baselineMsgIdRef = useRef<string | null>(null);
   const lastSpokenMsgIdRef = useRef<string | null>(null);
   const mutedRef = useRef(muted);
@@ -95,7 +94,7 @@ export function VoiceOverlay({
       try {
         rec.stop();
       } catch {
-        // already stopped
+        // stopped
       }
     }
     if (liveWsRef.current) {
@@ -111,7 +110,6 @@ export function VoiceOverlay({
 
   useEffect(() => {
     if (open) {
-      // Capture baseline message ID when opened — never speak stale chat history
       baselineMsgIdRef.current = latestAssistantReply?.id || null;
       lastSpokenMsgIdRef.current = latestAssistantReply?.id || null;
       setUserTranscript('');
@@ -126,7 +124,6 @@ export function VoiceOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Speak only strictly NEW assistant replies generated after Voice Studio opened
   useEffect(() => {
     if (!open || engine !== 'browser' || !latestAssistantReply) return;
     if (latestAssistantReply.id === baselineMsgIdRef.current) return;
@@ -179,7 +176,7 @@ export function VoiceOverlay({
     setUserTranscript('');
     const rec = createBrowserSpeechRecognition();
     if (!rec) {
-      setErrorMsg('Web Speech API is unavailable in this browser. Try Chrome/Edge or type a message below.');
+      setErrorMsg('Web Speech API is unavailable in this browser. Try Chrome/Edge or type below.');
       setStatus('error');
       return;
     }
@@ -189,9 +186,7 @@ export function VoiceOverlay({
       mediaStreamRef.current = stream;
       startVisualizer(stream);
     } catch (err) {
-      setErrorMsg(
-        `Microphone access failed (${err instanceof Error ? err.message : 'permission denied'}). You can still type below.`
-      );
+      setErrorMsg(`Microphone access failed (${err instanceof Error ? err.message : 'permission denied'}). You can still type below.`);
     }
 
     rec.continuous = true;
@@ -223,7 +218,7 @@ export function VoiceOverlay({
         try {
           rec.start();
         } catch {
-          // ended intentionally
+          // stopped intentionally
         }
       }
     };
@@ -279,7 +274,7 @@ export function VoiceOverlay({
             setLiveEvents((prev) => [`Ticket ${t.id} created (${t.category} · ${t.priority})`, ...prev].slice(0, 4));
           } else if (msg.type === 'live:draft' && msg.draft) {
             const d = msg.draft as MessageDraft;
-            setLiveEvents((prev) => [`${d.pluginId.toUpperCase()} draft ${d.id} awaiting confirmation in MCP Hub`, ...prev].slice(0, 4));
+            setLiveEvents((prev) => [`${d.pluginId.toUpperCase()} draft ${d.id} awaiting confirmation`, ...prev].slice(0, 4));
           } else if (msg.type === 'live:interrupted') {
             playerRef.current?.stopAll();
             setStatus('listening');
@@ -294,12 +289,11 @@ export function VoiceOverlay({
             setStatus('error');
           }
         } catch {
-          // ignore malformed frame
+          // ignore
         }
       };
 
       ws.onopen = () => {
-        // Connect ScriptProcessor through a zero-gain node so Chromium fires onaudioprocess with zero audio feedback
         const processor = ctx.createScriptProcessor(4096, 1, 1);
         const zeroGain = ctx.createGain();
         zeroGain.gain.value = 0;
@@ -356,37 +350,37 @@ export function VoiceOverlay({
   if (!open) return null;
 
   const isActive = status !== 'idle' && status !== 'error';
-  const orbScale = 1 + audioLevel * 0.34;
+  const orbScale = 1 + audioLevel * 0.3;
   const statusLabel: Record<VoiceStatus, string> = {
     idle: 'Ready to converse',
-    connecting: 'Awaiting Gemini Live setupComplete…',
+    connecting: 'Connecting Gemini Live…',
     listening: 'Listening… speak naturally',
-    thinking: 'Processing via WebSocket…',
+    thinking: 'Processing response…',
     speaking: 'QELVARA is speaking…',
     error: 'Voice error',
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060b]/88 p-4 backdrop-blur-xl">
-      <div className="animate-in-soft relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-cyan-500/25 bg-gradient-to-b from-[#0f1628] via-[#090e1a] to-[#060911] shadow-2xl shadow-cyan-950/30">
-        <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <Radio className={`h-4 w-4 ${isActive ? 'text-cyan-400 animate-pulse' : 'text-slate-400'}`} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#231F27]/88 p-5 backdrop-blur-md">
+      <div className="animate-in-soft relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#6B587C] bg-[#2C2830] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#6B587C]/50 bg-[#362E3E] px-7 py-5">
+          <div className="flex items-center gap-3">
+            <Radio className={`h-4 w-4 ${isActive ? 'text-[#F3BF4C] animate-pulse' : 'text-[#C8C0D0]'}`} />
             <div>
-              <h2 className="font-display text-base font-semibold text-white">QELVARA Voice Studio</h2>
-              <p className="text-[11px] text-slate-400">{statusLabel[status]}</p>
+              <h2 className="font-display text-base font-semibold text-[#F7F5F9]">Voice Studio</h2>
+              <p className="text-xs text-[#C8C0D0]">{statusLabel[status]}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-xl border border-slate-800 bg-slate-900/80 p-0.5 text-[11px]">
+          <div className="flex items-center gap-2.5">
+            <div className="flex rounded-xl border border-[#6B587C]/60 bg-[#2C2830] p-1 text-[11px]">
               <button
                 onClick={() => {
                   stopEverything();
                   setEngine('browser');
                 }}
-                className={`rounded-lg px-2.5 py-1 font-medium transition ${
-                  engine === 'browser' ? 'bg-cyan-500/20 text-cyan-200' : 'text-slate-400 hover:text-white'
+                className={`rounded-lg px-3 py-1 font-semibold transition ${
+                  engine === 'browser' ? 'bg-[#F3BF4C] text-[#231F27]' : 'text-[#C8C0D0] hover:text-[#F7F5F9]'
                 }`}
               >
                 Browser WS
@@ -398,87 +392,89 @@ export function VoiceOverlay({
                 }}
                 disabled={!config.geminiConfigured}
                 title={config.geminiConfigured ? 'Native Gemini Live PCM audio' : 'Add GEMINI_API_KEY in Settings first'}
-                className={`rounded-lg px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                  engine === 'gemini-live' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:text-white'
+                className={`rounded-lg px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  engine === 'gemini-live' ? 'bg-[#F3BF4C] text-[#231F27]' : 'text-[#C8C0D0] hover:text-[#F7F5F9]'
                 }`}
               >
                 Gemini Live
               </button>
             </div>
-            <button onClick={onClose} className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white">
+            <button onClick={onClose} className="rounded-xl p-1.5 text-[#C8C0D0] transition hover:bg-[#6B587C]/35 hover:text-[#F7F5F9]">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex flex-col items-center px-6 py-7">
+        <div className="flex flex-col items-center px-7 py-9">
           <div className="relative flex h-44 w-44 items-center justify-center">
             <div
-              className="absolute inset-0 rounded-full border border-cyan-400/20 transition-transform duration-100"
-              style={{ transform: `scale(${orbScale * 1.12})` }}
+              className="absolute inset-0 rounded-full border border-[#6B587C]/70 transition-transform duration-100"
+              style={{ transform: `scale(${orbScale * 1.1})` }}
             />
             <div
-              className="absolute inset-3 rounded-full bg-gradient-to-br from-cyan-400/30 via-sky-500/20 to-amber-400/25 blur-xl transition-transform duration-100"
+              className={`absolute inset-4 rounded-full transition-transform duration-100 ${
+                isActive ? 'bg-[#F3BF4C]/22 blur-xl' : 'bg-[#6B587C]/25 blur-xl'
+              }`}
               style={{ transform: `scale(${orbScale})` }}
             />
             <button
               onClick={handleToggleCall}
-              className={`relative flex h-28 w-28 items-center justify-center rounded-full border transition-all duration-200 ${
+              className={`relative flex h-28 w-28 items-center justify-center rounded-full border-2 transition-all duration-200 ${
                 isActive
-                  ? 'border-cyan-300/70 bg-gradient-to-br from-cyan-500/35 via-slate-900 to-amber-500/30 shadow-[0_0_50px_rgba(34,211,238,0.35)] orb-breathe'
-                  : 'border-slate-700 bg-gradient-to-br from-slate-800/90 to-slate-950 hover:border-cyan-400/60'
+                  ? 'border-[#F3BF4C] bg-[#362E3E] shadow-[0_0_40px_rgba(243,191,76,0.28)] orb-breathe'
+                  : 'border-[#6B587C] bg-[#362E3E] hover:border-[#F3BF4C]'
               }`}
               aria-label={isActive ? 'Stop voice session' : 'Start voice session'}
             >
-              <Mic className={`h-10 w-10 ${isActive ? 'text-cyan-200' : 'text-slate-300'}`} />
+              <Mic className={`h-10 w-10 ${isActive ? 'text-[#F3BF4C]' : 'text-[#C8C0D0]'}`} />
             </button>
           </div>
 
-          <p className="mt-3 text-xs text-slate-400">
+          <p className="mt-4 text-xs text-[#C8C0D0]">
             {isActive
-              ? 'Click the orb or End Voice to stop'
+              ? 'Tap the orb or End Voice to stop'
               : `Tap Start Voice for ${engine === 'gemini-live' ? 'Gemini Live bidirectional PCM audio' : 'live Web Speech over /ws'}`}
           </p>
 
           {errorMsg && (
-            <div className="mt-4 flex w-full items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-              <AlertCircle className="h-4 w-4 shrink-0" />
+            <div className="mt-5 flex w-full items-center gap-2.5 rounded-xl border border-[#F3BF4C] bg-[#362E3E] px-4 py-3 text-xs text-[#F7F5F9]">
+              <AlertCircle className="h-4 w-4 shrink-0 text-[#F3BF4C]" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {liveEvents.length > 0 && (
-            <div className="mt-3 flex w-full flex-wrap gap-1.5">
+            <div className="mt-4 flex w-full flex-wrap gap-2">
               {liveEvents.map((ev, i) => (
-                <span key={i} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10.5px] text-emerald-200">
-                  <CheckCircle2 className="h-3 w-3" /> {ev}
+                <span key={i} className="inline-flex items-center gap-1.5 rounded-full border border-[#6B587C] bg-[#362E3E] px-3 py-1 text-[11px] text-[#F7F5F9]">
+                  <CheckCircle2 className="h-3 w-3 text-[#F3BF4C]" /> {ev}
                 </span>
               ))}
             </div>
           )}
 
-          <div className="mt-5 grid w-full gap-3 sm:grid-cols-2">
-            <div className="min-h-[84px] rounded-2xl border border-slate-800 bg-[#060911] p-3.5">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">You said</p>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+          <div className="mt-6 grid w-full gap-4 sm:grid-cols-2">
+            <div className="min-h-[96px] rounded-2xl border border-[#6B587C]/60 bg-[#362E3E] p-4">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C8C0D0]">You said</p>
+              <p className="mt-2 text-xs leading-relaxed text-[#F7F5F9]">
                 {userTranscript || 'Waiting for speech or prompt below…'}
               </p>
             </div>
-            <div className="min-h-[84px] rounded-2xl border border-cyan-500/20 bg-[#060a14] p-3.5">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-cyan-400">QELVARA</p>
-              <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-cyan-50/90">
+            <div className="min-h-[96px] rounded-2xl border border-[#6B587C] bg-[#362E3E] p-4">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">QELVARA</p>
+              <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-[#F7F5F9]">
                 {assistantTranscript ? stripMarkdownForSpeech(assistantTranscript) : 'New spoken replies appear here.'}
               </p>
             </div>
           </div>
 
-          <div className="mt-5 flex items-center gap-3">
+          <div className="mt-7 flex items-center gap-3.5">
             <button
               onClick={() => setMuted((m) => !m)}
               className={`flex h-11 w-11 items-center justify-center rounded-full border transition ${
                 muted
-                  ? 'border-amber-500/50 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-800/80 text-slate-200 hover:border-slate-500'
+                  ? 'border-[#F3BF4C] bg-[#F3BF4C]/20 text-[#F3BF4C]'
+                  : 'border-[#6B587C] bg-[#362E3E] text-[#F7F5F9] hover:border-[#F3BF4C]'
               }`}
               title={muted ? 'Unmute mic' : 'Mute mic'}
             >
@@ -486,11 +482,11 @@ export function VoiceOverlay({
             </button>
             <button
               onClick={handleToggleCall}
-              className={`inline-flex h-11 items-center gap-2 rounded-full px-6 text-xs font-semibold transition ${
+              className={
                 isActive
-                  ? 'bg-rose-500 text-white hover:bg-rose-400'
-                  : 'bg-gradient-to-r from-cyan-500 to-amber-500 text-slate-950 hover:brightness-110'
-              }`}
+                  ? 'inline-flex h-11 items-center gap-2 rounded-full border border-[#F3BF4C] bg-[#231F27] px-7 text-xs font-semibold text-[#F3BF4C] transition hover:bg-[#362E3E]'
+                  : 'gold-btn inline-flex h-11 items-center gap-2 rounded-full px-7 text-xs font-semibold'
+              }
             >
               {isActive ? (
                 <>
@@ -509,8 +505,8 @@ export function VoiceOverlay({
               }}
               className={`flex h-11 w-11 items-center justify-center rounded-full border transition ${
                 ttsEnabled
-                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
-                  : 'border-slate-700 bg-slate-800/80 text-slate-400'
+                  ? 'border-[#F3BF4C] bg-[#362E3E] text-[#F3BF4C]'
+                  : 'border-[#6B587C] bg-[#362E3E] text-[#C8C0D0]'
               }`}
               title={ttsEnabled ? 'Disable spoken replies' : 'Enable spoken replies'}
             >
@@ -519,16 +515,16 @@ export function VoiceOverlay({
           </div>
         </div>
 
-        <form onSubmit={handleManualSubmit} className="flex items-center gap-2 border-t border-slate-800/80 bg-[#070b14] px-5 py-3.5">
+        <form onSubmit={handleManualSubmit} className="flex items-center gap-2.5 border-t border-[#6B587C]/50 bg-[#231F27] px-6 py-4">
           <input
             value={manualText}
             onChange={(e) => setManualText(e.target.value)}
             placeholder="Or type a message inside the live voice session…"
-            className="flex-1 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none"
+            className="flex-1 rounded-xl border border-[#6B587C]/70 bg-[#2C2830] px-4 py-2.5 text-xs text-[#F7F5F9] placeholder:text-[#C8C0D0]/65 focus:border-[#F3BF4C] focus:outline-none"
           />
           <button
             type="submit"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-200 transition hover:bg-cyan-500/35"
+            className="gold-btn inline-flex h-10 w-10 items-center justify-center rounded-xl"
             aria-label="Send voice prompt"
           >
             <Send className="h-4 w-4" />

@@ -361,16 +361,16 @@ export function App() {
   if (loading) {
     return (
       <div className="qelvara-bg flex h-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-slate-300">
-          <Loader2 className="h-7 w-7 animate-spin text-cyan-400" />
-          <p className="font-display text-sm tracking-[0.2em] text-slate-200">CONNECTING QELVARA</p>
+        <div className="flex flex-col items-center gap-3 text-[#C8C0D0]">
+          <Loader2 className="h-7 w-7 animate-spin text-[#F3BF4C]" />
+          <p className="font-display text-sm tracking-[0.2em] text-[#F7F5F9]">CONNECTING QELVARA</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="qelvara-bg flex h-full overflow-hidden text-slate-100">
+    <div className="qelvara-bg flex h-full overflow-hidden text-[#F7F5F9]">
       <Sidebar
         open={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
@@ -550,14 +550,10 @@ export function App() {
 
       {toast && (
         <div
-          className={`animate-in-soft fixed right-4 bottom-4 z-50 rounded-xl border px-4 py-2.5 text-xs font-medium shadow-xl backdrop-blur-xl ${
-            toast.tone === 'amber'
-              ? 'border-amber-400/45 bg-amber-950/90 text-amber-100'
-              : toast.tone === 'error'
-                ? 'border-rose-400/45 bg-rose-950/90 text-rose-100'
-                : toast.tone === 'success'
-                  ? 'border-emerald-400/45 bg-emerald-950/90 text-emerald-100'
-                  : 'border-cyan-400/45 bg-slate-900/95 text-cyan-100'
+          className={`animate-in-soft fixed right-5 bottom-5 z-50 rounded-xl border px-4 py-3 text-xs font-medium shadow-xl ${
+            toast.tone === 'amber' || toast.tone === 'error'
+              ? 'border-[#F3BF4C] bg-[#362E3E] text-[#F3BF4C]'
+              : 'border-[#6B587C] bg-[#362E3E] text-[#F7F5F9]'
           }`}
         >
           {toast.text}
