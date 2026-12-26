@@ -1,41 +1,49 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Copy,
   Edit3,
+  ExternalLink,
   Instagram,
+  Loader2,
   Mail,
   MessageCircle,
   Send,
   ShieldCheck,
   XCircle,
-  Loader2,
-  AlertTriangle,
 } from 'lucide-react';
 import { MessageDraft, PluginId } from '../types';
 
 const PLUGIN_META: Record<
   PluginId,
-  { label: string; icon: typeof Mail; badgeClass: string; borderClass: string; headerBg: string }
+  { label: string; openLabel: string; targetLabel: string; placeholder: string; icon: typeof Mail; badgeClass: string; headerBg: string }
 > = {
   gmail: {
     label: 'Gmail',
+    openLabel: 'Open in Gmail',
+    targetLabel: 'Email Address',
+    placeholder: 'name@domain.com',
     icon: Mail,
     badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-    borderClass: 'border-rose-500/25',
     headerBg: 'from-rose-500/12 via-transparent to-transparent',
   },
   whatsapp: {
     label: 'WhatsApp',
+    openLabel: 'Open in WhatsApp',
+    targetLabel: 'Phone (with country code)',
+    placeholder: '+919876543210',
     icon: MessageCircle,
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    borderClass: 'border-emerald-500/25',
     headerBg: 'from-emerald-500/12 via-transparent to-transparent',
   },
   instagram: {
     label: 'Instagram',
+    openLabel: 'Copy & Open Instagram',
+    targetLabel: 'Instagram @handle or IGSID',
+    placeholder: '@username or numeric IGSID',
     icon: Instagram,
     badgeClass: 'bg-pink-500/15 text-pink-300 border-pink-500/30',
-    borderClass: 'border-pink-500/25',
     headerBg: 'from-pink-500/12 via-transparent to-transparent',
   },
 };
@@ -46,7 +54,7 @@ interface DraftConfirmCardProps {
     id: string,
     updates: { recipientName?: string; recipientTarget?: string; subject?: string; body?: string }
   ) => Promise<void>;
-  onConfirm: (id: string) => Promise<{ note: string }>;
+  onConfirm: (id: string) => Promise<{ draft: MessageDraft; note: string }>;
   onCancel: (id: string) => Promise<void>;
 }
 
@@ -54,7 +62,8 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
   const meta = PLUGIN_META[draft.pluginId];
   const Icon = meta.icon;
 
-  const [editing, setEditing] = useState(false);
+  const missingTarget = !draft.recipientTarget.trim();
+  const [editing, setEditing] = useState(missingTarget && draft.status === 'pending_confirmation');
   const [recipientName, setRecipientName] = useState(draft.recipientName);
   const [recipientTarget, setRecipientTarget] = useState(draft.recipientTarget);
   const [subject, setSubject] = useState(draft.subject || '');
@@ -62,6 +71,7 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
   const [busy, setBusy] = useState<'save' | 'send' | 'cancel' | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setRecipientName(draft.recipientName);
@@ -70,7 +80,7 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
     setBody(draft.body);
   }, [draft.recipientName, draft.recipientTarget, draft.subject, draft.body]);
 
-  const isPending = draft.status === 'pending_confirmation';
+  const isActionable = draft.status === 'pending_confirmation' || draft.status === 'failed';
 
   const handleSave = async () => {
     setBusy('save');
@@ -83,7 +93,7 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
         body,
       });
       setEditing(false);
-      setFeedback('Draft updated — still awaiting your confirmation.');
+      setFeedback('Draft saved — awaiting confirmation.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -126,10 +136,29 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
     }
   };
 
+  const handleOpenHandoff = () => {
+    if (draft.pluginId === 'instagram') {
+      navigator.clipboard.writeText(draft.body).catch(() => {});
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+    if (draft.handoffUrl) {
+      window.open(draft.handoffUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   return (
     <div
       className={`animate-in-soft my-3 overflow-hidden rounded-2xl border bg-[#0c1220]/95 shadow-lg shadow-black/30 ${
-        isPending ? 'border-amber-400/40' : draft.status === 'sent' ? 'border-emerald-500/35' : 'border-slate-700/50'
+        draft.status === 'sent'
+          ? 'border-emerald-500/40'
+          : draft.status === 'handed_off'
+            ? 'border-cyan-500/40'
+            : draft.status === 'failed'
+              ? 'border-rose-500/45'
+              : draft.status === 'cancelled'
+                ? 'border-slate-700/50'
+                : 'border-amber-400/40'
       }`}
     >
       {/* Header */}
@@ -142,7 +171,7 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
           <span className="font-mono text-[11px] text-slate-500">{draft.id}</span>
         </div>
 
-        {isPending && (
+        {draft.status === 'pending_confirmation' && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-amber-300">
             <ShieldCheck className="h-3.5 w-3.5" />
             AWAITING CONFIRMATION
@@ -151,7 +180,13 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
         {draft.status === 'sent' && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            SENT · {draft.deliveryMode.toUpperCase()}
+            SENT · LIVE
+          </span>
+        )}
+        {draft.status === 'handed_off' && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-200">
+            <ExternalLink className="h-3.5 w-3.5" />
+            READY TO OPEN IN {meta.label.toUpperCase()}
           </span>
         )}
         {draft.status === 'cancelled' && (
@@ -163,7 +198,7 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
         {draft.status === 'failed' && (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300">
             <AlertTriangle className="h-3.5 w-3.5" />
-            FAILED
+            SEND FAILED
           </span>
         )}
       </div>
@@ -187,16 +222,19 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
           </div>
           <div>
             <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-slate-500">
-              {draft.pluginId === 'gmail' ? 'Email Address' : draft.pluginId === 'whatsapp' ? 'Phone Number' : 'Instagram Handle'}
+              {meta.targetLabel}
             </label>
             {editing ? (
               <input
                 value={recipientTarget}
                 onChange={(e) => setRecipientTarget(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 font-mono text-xs text-cyan-200 focus:border-cyan-400/60 focus:outline-none"
+                placeholder={meta.placeholder}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 font-mono text-xs text-cyan-200 placeholder:text-slate-600 focus:border-cyan-400/60 focus:outline-none"
               />
             ) : (
-              <p className="font-mono text-xs text-cyan-300">{draft.recipientTarget}</p>
+              <p className={`font-mono text-xs ${draft.recipientTarget ? 'text-cyan-300' : 'text-amber-300'}`}>
+                {draft.recipientTarget || `Missing — click Edit to add ${meta.placeholder}`}
+              </p>
             )}
           </div>
         </div>
@@ -241,7 +279,9 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
             className={`rounded-lg border px-3 py-2 text-xs ${
               error || draft.errorMessage
                 ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
-                : 'border-emerald-500/25 bg-emerald-500/8 text-emerald-200/90'
+                : draft.status === 'handed_off'
+                  ? 'border-cyan-500/30 bg-cyan-500/10 text-cyan-100'
+                  : 'border-emerald-500/25 bg-emerald-500/8 text-emerald-200/90'
             }`}
           >
             {error || draft.errorMessage || (
@@ -257,11 +297,42 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
           </div>
         )}
 
-        {/* Action Bar */}
-        {isPending && (
+        {/* Handoff Real Link Bar */}
+        {draft.status === 'handed_off' && draft.handoffUrl && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
             <span className="text-[11px] text-slate-400">
-              Safety gate active · Not sent until you confirm ({draft.deliveryMode} mode)
+              Direct API not configured — send straight from your real {meta.label} account:
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(draft.body).catch(() => {});
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs text-slate-200 hover:text-white"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {copied ? 'Copied!' : 'Copy Text'}
+              </button>
+              <button
+                onClick={handleOpenHandoff}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:brightness-110"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {meta.openLabel}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Pending Action Bar */}
+        {isActionable && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3">
+            <span className="text-[11px] text-slate-400">
+              {draft.deliveryMode === 'live'
+                ? `Live ${meta.label} API ready · Confirm to send immediately`
+                : `No server ${meta.label} token · Confirm to generate real ${meta.label} handoff link`}
             </span>
             <div className="flex items-center gap-2">
               {editing ? (
@@ -296,8 +367,8 @@ export function DraftConfirmCard({ draft, onUpdate, onConfirm, onCancel }: Draft
                 disabled={busy !== null}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-md shadow-amber-500/20 transition hover:brightness-110 disabled:opacity-50"
               >
-                {busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Confirm &amp; Send
+                {busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : draft.deliveryMode === 'live' ? <Send className="h-3.5 w-3.5" /> : <ExternalLink className="h-3.5 w-3.5" />}
+                {draft.deliveryMode === 'live' ? 'Confirm & Send' : `Confirm & Prepare Link`}
               </button>
             </div>
           </div>

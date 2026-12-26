@@ -6,17 +6,19 @@ import cors from 'cors';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
-import { getConfig, getPublicConfigStatus, updateRuntimeConfig } from './config.js';
-import { attachGeminiLiveProxy, runAssistantTurn } from './gemini.js';
-import { HELPDESK_KB, HelpdeskTicket, inferTicketMetadata, TicketCategory, TicketPriority, TicketStatus } from './helpdesk.js';
+import { getConfig, getPublicConfigStatus, updatePluginCredentials, updateRuntimeConfig } from './config.js';
+import { attachGeminiLiveProxy, runAssistantTurn, testGeminiConnection } from './gemini.js';
+import { HelpdeskTicket, inferTicketMetadata, KbArticle, TicketCategory, TicketPriority, TicketStatus } from './helpdesk.js';
 import {
   addAudit,
+  broadcastPluginManifest,
   cancelDraft,
   composeDraft,
   confirmAndSendDraft,
   handleMcpJsonRpc,
   listPlugins,
   setMcpBroadcaster,
+  testPluginConnection,
   togglePlugin,
   updateDraft,
 } from './mcp/registry.js';
@@ -54,17 +56,18 @@ function createSupportTicket(input: {
   requester?: string;
 }): HelpdeskTicket {
   const inferred = inferTicketMetadata(`${input.title} ${input.description}`);
+  const category = input.category || inferred.category;
   const now = new Date().toISOString();
   const ticket: HelpdeskTicket = {
     id: getNextTicketId(),
     title: input.title.trim() || 'Support Request',
     description: input.description.trim() || input.title.trim(),
-    category: input.category || inferred.category,
+    category,
     topic: inferred.topic,
     priority: input.priority || inferred.priority,
     status: 'open',
-    requester: input.requester?.trim() || 'You (Workspace User)',
-    assignee: (input.category || inferred.category) === 'HR' ? 'Ananya Verma' : 'Kabir Rao',
+    requester: input.requester?.trim() || 'Workspace User',
+    assignee: category === 'HR' ? 'HR Desk' : 'IT Helpdesk',
     slaTarget: inferred.slaTarget,
     createdAt: now,
     updatedAt: now,
@@ -76,7 +79,7 @@ function createSupportTicket(input: {
   return ticket;
 }
 
-// --- HTTP REST API ---
+// --- REST API ---
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
@@ -92,7 +95,7 @@ app.get('/api/bootstrap', (_req, res) => {
     config: getPublicConfigStatus(),
     conversations: s.conversations,
     tickets: s.tickets,
-    kb: HELPDESK_KB,
+    kb: s.kb,
     plugins: listPlugins(),
     drafts: s.drafts.map(sanitizeDraftForClient),
     contacts: s.contacts,
@@ -109,6 +112,7 @@ app.post('/api/config', (req, res) => {
     geminiApiKey: z.string().optional(),
     geminiModel: z.string().optional(),
     geminiLiveModel: z.string().optional(),
+    persist: z.boolean().optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
@@ -116,6 +120,11 @@ app.post('/api/config', (req, res) => {
   const status = getPublicConfigStatus();
   broadcast('config:updated', status);
   res.json(status);
+});
+
+app.post('/api/config/test', async (_req, res) => {
+  const result = await testGeminiConnection();
+  res.status(result.ok ? 200 : 400).json(result);
 });
 
 // Conversations
@@ -166,6 +175,9 @@ app.post('/api/tickets', (req, res) => {
 
 app.patch('/api/tickets/:id', (req, res) => {
   const schema = z.object({
+    title: z.string().min(2).max(160).optional(),
+    description: z.string().min(2).max(2000).optional(),
+    category: z.enum(['HR', 'IT']).optional(),
     status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
     priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
     assignee: z.string().optional(),
@@ -175,9 +187,12 @@ app.patch('/api/tickets/:id', (req, res) => {
   const s = getState();
   const ticket = s.tickets.find((t) => t.id === req.params.id);
   if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+  if (parsed.data.title) ticket.title = parsed.data.title.trim();
+  if (parsed.data.description) ticket.description = parsed.data.description.trim();
+  if (parsed.data.category) ticket.category = parsed.data.category as TicketCategory;
   if (parsed.data.status) ticket.status = parsed.data.status as TicketStatus;
   if (parsed.data.priority) ticket.priority = parsed.data.priority as TicketPriority;
-  if (parsed.data.assignee) ticket.assignee = parsed.data.assignee;
+  if (parsed.data.assignee) ticket.assignee = parsed.data.assignee.trim();
   ticket.updatedAt = new Date().toISOString();
   persistState();
   broadcast('ticket:updated', ticket);
@@ -194,11 +209,42 @@ app.delete('/api/tickets/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// Editable Knowledge Base
 app.get('/api/helpdesk/kb', (_req, res) => {
-  res.json(HELPDESK_KB);
+  res.json(getState().kb);
 });
 
-// MCP Plugins, Drafts & Contacts
+app.post('/api/helpdesk/kb', (req, res) => {
+  const schema = z.object({
+    category: z.enum(['HR', 'IT']),
+    topic: z.enum(['Leave', 'Salary', 'WiFi', 'Password', 'VPN', 'Hardware', 'Benefits', 'Other']),
+    title: z.string().min(3).max(160),
+    summary: z.string().min(5).max(800),
+    steps: z.array(z.string().min(1)).default([]),
+    keywords: z.array(z.string().min(1)).default([]),
+    slaNote: z.string().default('Responds within 1 business day.'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+  const article: KbArticle = { id: `kb-${crypto.randomBytes(3).toString('hex')}`, ...parsed.data };
+  const s = getState();
+  s.kb.unshift(article);
+  persistState();
+  broadcast('kb:updated', s.kb);
+  res.status(201).json(article);
+});
+
+app.delete('/api/helpdesk/kb/:id', (req, res) => {
+  const s = getState();
+  const before = s.kb.length;
+  s.kb = s.kb.filter((a) => a.id !== req.params.id);
+  if (s.kb.length === before) return res.status(404).json({ error: 'Article not found' });
+  persistState();
+  broadcast('kb:updated', s.kb);
+  res.json({ ok: true });
+});
+
+// MCP Plugins, Credentials, Testing, Drafts & Contacts
 app.get('/api/mcp/plugins', (_req, res) => {
   res.json(listPlugins());
 });
@@ -212,6 +258,44 @@ app.patch('/api/mcp/plugins/:id', (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }
+});
+
+app.post('/api/mcp/plugins/:id/config', (req, res) => {
+  const id = req.params.id as PluginId;
+  if (!['gmail', 'whatsapp', 'instagram'].includes(id)) {
+    return res.status(400).json({ error: `Unknown plugin: ${id}` });
+  }
+  const persist = Boolean(req.body?.persist);
+  const creds: Record<string, string | undefined> = {
+    gmailUser: req.body?.gmailUser,
+    gmailAppPassword: req.body?.gmailAppPassword,
+    gmailAccessToken: req.body?.gmailAccessToken,
+    gmailFromEmail: req.body?.gmailFromEmail,
+    whatsappAccessToken: req.body?.whatsappAccessToken,
+    whatsappPhoneNumberId: req.body?.whatsappPhoneNumberId,
+    instagramAccessToken: req.body?.instagramAccessToken,
+    instagramIgUserId: req.body?.instagramIgUserId,
+  };
+  updatePluginCredentials(id, creds, persist);
+  broadcastPluginManifest(id);
+  const status = getPublicConfigStatus();
+  broadcast('config:updated', status);
+  addAudit({
+    pluginId: id,
+    method: 'plugin/config',
+    status: 'ok',
+    summary: `Updated ${id} connector credentials (mode: ${status.connectors[id]}${persist ? ', saved to .env' : ', in-memory'}).`,
+  });
+  res.json({ status, plugin: listPlugins().find((p) => p.id === id) });
+});
+
+app.post('/api/mcp/plugins/:id/test', async (req, res) => {
+  const id = req.params.id as PluginId;
+  if (!['gmail', 'whatsapp', 'instagram'].includes(id)) {
+    return res.status(400).json({ error: `Unknown plugin: ${id}` });
+  }
+  const result = await testPluginConnection(id);
+  res.status(result.ok ? 200 : 400).json(result);
 });
 
 app.post('/api/mcp/rpc', async (req, res) => {
@@ -260,7 +344,6 @@ app.patch('/api/mcp/drafts/:id', (req, res) => {
 });
 
 app.post('/api/mcp/drafts/:id/confirm', async (req, res) => {
-  // Explicit human-confirmation endpoint triggered ONLY by the user clicking "Confirm & Send"
   if (req.body?.confirmed !== true) {
     addAudit({
       pluginId: 'registry',
@@ -298,18 +381,22 @@ app.get('/api/contacts', (_req, res) => {
 app.post('/api/contacts', (req, res) => {
   const schema = z.object({
     name: z.string().min(1),
-    role: z.string().default('Team Member'),
-    department: z.string().default('General'),
-    email: z.string().email(),
-    phone: z.string().min(5),
-    instagram: z.string().min(2),
+    role: z.string().default('Contact'),
+    department: z.string().default(''),
+    email: z.string().email().or(z.literal('')).default(''),
+    phone: z.string().default(''),
+    instagram: z.string().default(''),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.message });
+  if (!parsed.data.email && !parsed.data.phone && !parsed.data.instagram) {
+    return res.status(400).json({ error: 'Provide at least one channel (email, phone, or Instagram handle).' });
+  }
+  const ig = parsed.data.instagram.trim();
   const contact = {
     id: `c-${crypto.randomBytes(3).toString('hex')}`,
     ...parsed.data,
-    instagram: parsed.data.instagram.startsWith('@') ? parsed.data.instagram : `@${parsed.data.instagram}`,
+    instagram: ig ? (ig.startsWith('@') || /^\d{8,}$/.test(ig) ? ig : `@${ig}`) : '',
   };
   const s = getState();
   s.contacts.push(contact);
@@ -318,7 +405,17 @@ app.post('/api/contacts', (req, res) => {
   res.status(201).json(contact);
 });
 
-// Serve production Vite build when dist/ exists
+app.delete('/api/contacts/:id', (req, res) => {
+  const s = getState();
+  const before = s.contacts.length;
+  s.contacts = s.contacts.filter((c) => c.id !== req.params.id);
+  if (s.contacts.length === before) return res.status(404).json({ error: 'Contact not found' });
+  persistState();
+  broadcast('contacts:updated', s.contacts);
+  res.json({ ok: true });
+});
+
+// Serve compiled SPA
 const distDir = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir));
@@ -334,13 +431,9 @@ if (fs.existsSync(distDir)) {
 server.on('upgrade', (request, socket, head) => {
   const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
   if (url.pathname === '/ws') {
-    chatWss.handleUpgrade(request, socket, head, (ws) => {
-      chatWss.emit('connection', ws, request);
-    });
+    chatWss.handleUpgrade(request, socket, head, (ws) => chatWss.emit('connection', ws, request));
   } else if (url.pathname === '/ws/live') {
-    liveWss.handleUpgrade(request, socket, head, (ws) => {
-      liveWss.emit('connection', ws, request);
-    });
+    liveWss.handleUpgrade(request, socket, head, (ws) => liveWss.emit('connection', ws, request));
   } else {
     socket.destroy();
   }
@@ -362,6 +455,11 @@ chatWss.on('connection', (ws) => {
     try {
       msg = JSON.parse(raw.toString());
     } catch {
+      return;
+    }
+
+    if (msg.type === 'ping') {
+      ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
       return;
     }
 
@@ -390,10 +488,8 @@ chatWss.on('connection', (ws) => {
         };
         s.conversations.unshift(conv);
         broadcast('conversation:created', conv);
-      } else if (conv.messages.length === 0 || conv.title === 'New Conversation' || conv.title === 'Welcome to QELVARA') {
-        if (conv.title !== 'Welcome to QELVARA') {
-          conv.title = msg.prompt.trim().slice(0, 44);
-        }
+      } else if (conv.messages.length === 0 || conv.title === 'New Conversation') {
+        conv.title = msg.prompt.trim().slice(0, 44);
       }
 
       const userMsg: StoredMessage = {
@@ -495,10 +591,7 @@ chatWss.on('connection', (ws) => {
               }
             },
             createTicket: (args) => createSupportTicket(args),
-            createDraft: (args) => {
-              const draft = composeDraft({ ...args, conversationId: conv!.id });
-              return sanitizeDraftForClient(draft);
-            },
+            createDraft: (args) => sanitizeDraftForClient(composeDraft({ ...args, conversationId: conv!.id })),
           }
         );
 
@@ -510,6 +603,8 @@ chatWss.on('connection', (ws) => {
           timestamp: new Date().toISOString(),
           provider: result.provider,
           model: result.model,
+          error: result.error,
+          errorCode: result.errorCode,
           analysis: collectedAnalysis,
           draftIds: collectedDraftIds.length ? collectedDraftIds : undefined,
           ticketIds: collectedTicketIds.length ? collectedTicketIds : undefined,
@@ -556,9 +651,6 @@ liveWss.on('connection', (ws) => {
   attachGeminiLiveProxy(ws, {
     createTicket: createSupportTicket,
     createDraft: (args) => sanitizeDraftForClient(composeDraft(args)),
-    onEvent: () => {
-      // createSupportTicket and composeDraft already broadcast live updates
-    },
   });
 });
 
@@ -567,5 +659,5 @@ server.listen(cfg.port, () => {
   console.log(`  WebSocket Chat: ws://localhost:${cfg.port}/ws`);
   console.log(`  WebSocket Live: ws://localhost:${cfg.port}/ws/live`);
   console.log(`  MCP JSON-RPC:   http://localhost:${cfg.port}/api/mcp/rpc`);
-  console.log(`  Gemini Mode:    ${cfg.geminiApiKey ? `LIVE (${cfg.geminiModel})` : 'LOCAL ENGINE (add GEMINI_API_KEY in .env or Settings)'}\n`);
+  console.log(`  Gemini Mode:    ${cfg.geminiApiKey ? `LIVE (${cfg.geminiModel})` : 'KEY NOT SET (open Settings to connect)'}\n`);
 });

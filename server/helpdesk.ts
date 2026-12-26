@@ -28,7 +28,7 @@ export interface KbArticle {
   slaNote: string;
 }
 
-export const HELPDESK_KB: KbArticle[] = [
+export const DEFAULT_HELPDESK_KB: KbArticle[] = [
   {
     id: 'kb-leave',
     category: 'HR',
@@ -40,7 +40,7 @@ export const HELPDESK_KB: KbArticle[] = [
       'Sick Leave: Notify your manager before 10:00 AM; medical note required for 3+ consecutive days.',
       'Casual Leave: Max 2 consecutive days; subject to team coverage.',
       'Parental Leave: 26 weeks primary caregiver, 4 weeks secondary caregiver at full pay.',
-      'Want me to file a formal leave request or balance correction ticket? Just ask "Create a leave ticket for [dates]".',
+      'Need a formal leave request or balance correction? Ask "Create a leave ticket for [dates]".',
     ],
     keywords: ['leave', 'vacation', 'pto', 'sick', 'casual', 'holiday', 'time off', 'maternity', 'paternity', 'carry forward', 'balance'],
     slaNote: 'HR Leave Desk responds within 4 business hours.',
@@ -53,10 +53,10 @@ export const HELPDESK_KB: KbArticle[] = [
     summary: 'Salaries are disbursed on the last working day of each month via direct bank deposit. Payslips unlock on the 28th inside the Employee Portal.',
     steps: [
       'Pay Date: Last business day of every month (if it falls on a weekend/holiday, payout moves to the prior Friday).',
-      'Payslips & Form 16: Portal → Payroll → Statements → Download PDF.',
-      'Tax Declarations: Update investments & HRA proofs before the 15th of each month to reflect in that cycle.',
+      'Payslips & Tax Statements: Portal -> Payroll -> Statements -> Download PDF.',
+      'Tax Declarations: Update investments & proofs before the 15th of each month to reflect in that cycle.',
       'Expense Reimbursements: Upload receipts by the 20th; approved claims settle with the next payroll run.',
-      'Discrepancies or bank account updates: I can raise a high-priority Payroll ticket directly to Finance/HR.',
+      'Discrepancies or bank account updates: Raise a high-priority Payroll ticket directly to HR/Finance.',
     ],
     keywords: ['salary', 'payroll', 'payslip', 'paycheck', 'stipend', 'bonus', 'tax', 'hra', 'reimbursement', 'bank', 'ctc', 'deduction', 'pay date', 'compensation'],
     slaNote: 'Payroll team resolves payout discrepancies within 1 business day.',
@@ -65,14 +65,13 @@ export const HELPDESK_KB: KbArticle[] = [
     id: 'kb-wifi',
     category: 'IT',
     topic: 'WiFi',
-    title: 'Office WiFi (QELVARA-CORP), Guest Network & Troubleshooting',
-    summary: 'Corporate laptops connect automatically to QELVARA-CORP (WPA3-Enterprise, 802.1X). Visitors use QELVARA-GUEST with a 24-hour rotating pass.',
+    title: 'Office WiFi, Guest Network & Troubleshooting',
+    summary: 'Corporate laptops connect to the enterprise WPA3 802.1X network using SSO credentials. Visitors use the rotating guest network.',
     steps: [
-      'Corporate WiFi: Select `QELVARA-CORP` → authenticate with your work SSO email & password (no shared passphrase).',
-      'Guest WiFi: Connect to `QELVARA-GUEST` → request a 24-hour guest PIN from Reception or IT Helpdesk.',
-      'Quick Fix if dropping: Forget network → toggle WiFi off for 10s → reconnect → flush DNS (`ipconfig /flushdns` on Windows or `sudo dscacheutil -flushcache` on macOS).',
-      'Certificate prompt: Trust `corp-radius.qelvara.io` only (never accept unknown CA prompts).',
-      'Still offline or poor signal in a meeting room? Ask me to log an IT WiFi ticket with your floor/room number.',
+      'Corporate WiFi: Select your corporate SSID and sign in with your work SSO email & password.',
+      'Guest WiFi: Connect to the guest SSID and request a 24-hour rotating pass from IT or Reception.',
+      'Quick Fix if dropping: Forget network -> toggle WiFi off for 10s -> reconnect -> flush DNS (`ipconfig /flushdns` on Windows or `sudo dscacheutil -flushcache` on macOS).',
+      'Offline or weak signal in a specific room? Log an IT WiFi ticket with your floor/room number.',
     ],
     keywords: ['wifi', 'wi-fi', 'internet', 'network', 'wireless', 'ssid', 'guest', 'connection', 'disconnect', 'slow internet', 'ethernet', 'lan'],
     slaNote: 'IT Network Ops responds within 2 hours for connectivity outages.',
@@ -82,13 +81,12 @@ export const HELPDESK_KB: KbArticle[] = [
     category: 'IT',
     topic: 'Password',
     title: 'Password Reset, Account Lockout, SSO & MFA Recovery',
-    summary: 'Use the Self-Service Identity Portal to reset expired passwords or clear lockouts in under 2 minutes. Accounts lock for 15 minutes after 5 failed attempts.',
+    summary: 'Use your Self-Service Identity Portal to reset expired passwords or clear lockouts. Accounts lock for 15 minutes after 5 failed attempts.',
     steps: [
-      'Self-Service Reset: Open `https://id.qelvara.io/reset` → verify via Authenticator push or backup SMS → choose a 14+ character passphrase.',
-      'Locked Out? Wait 15 minutes or request an instant unlock via IT Helpdesk ticket (urgent priority).',
-      'Lost MFA Device? Do not share credentials — request a temporary 8-hour MFA bypass token verified by your manager.',
-      'Password Policy: Minimum 14 characters, no reuse of last 12 passwords, rotated annually or immediately on breach alert.',
-      'After reset: Re-authenticate Outlook, Slack, and VPN to prevent repeated lockout loops.',
+      'Self-Service Reset: Open your company identity portal -> verify via Authenticator push or backup SMS -> choose a 14+ character passphrase.',
+      'Locked Out? Wait 15 minutes or request an instant unlock via an urgent IT Helpdesk ticket.',
+      'Lost MFA Device? Request a temporary MFA bypass token verified by your manager.',
+      'After reset: Re-authenticate email, chat, and VPN to avoid repeated lockout loops.',
     ],
     keywords: ['password', 'reset', 'forgot', 'locked', 'lockout', 'mfa', '2fa', 'authenticator', 'sso', 'login', 'sign in', 'credentials', 'otp', 'passphrase'],
     slaNote: 'Urgent lockout tickets are handled within 30 minutes.',
@@ -97,12 +95,12 @@ export const HELPDESK_KB: KbArticle[] = [
     id: 'kb-vpn',
     category: 'IT',
     topic: 'VPN',
-    title: 'Remote VPN Access (WireGuard Enterprise)',
-    summary: 'Remote engineers and staff connect via the QELVARA WireGuard client using SSO + hardware/app MFA.',
+    title: 'Remote VPN Access',
+    summary: 'Remote staff connect via the enterprise WireGuard VPN client using SSO + MFA.',
     steps: [
-      'Open the WireGuard Enterprise client → select nearest gateway (`in-blr-01`, `eu-fra-01`, or `us-sfo-01`).',
-      'Sign in via SSO whenever the 12-hour tunnel token expires.',
-      'If internal docs load but git fails, verify split-tunnel routes are enabled under Settings → Advanced.',
+      'Open the WireGuard client and select the nearest regional gateway.',
+      'Re-authenticate via SSO whenever the 12-hour tunnel token expires.',
+      'Verify split-tunnel routes are enabled if internal services stall.',
     ],
     keywords: ['vpn', 'remote access', 'wireguard', 'tunnel', 'internal network', 'gateway'],
     slaNote: 'IT responds within 2 hours.',
@@ -112,11 +110,10 @@ export const HELPDESK_KB: KbArticle[] = [
     category: 'IT',
     topic: 'Hardware',
     title: 'Laptops, Monitors, Peripherals & Repairs',
-    summary: 'Request accessories (USB-C dock, 4K monitor, headset) or warranty swaps for damaged hardware.',
+    summary: 'Request accessories or warranty swaps for damaged hardware via IT tickets.',
     steps: [
-      'Standard accessories under $250 are pre-approved by IT within 2 business days.',
-      'Defective laptop batteries or keyboards qualify for a loaner unit the same day while repairs run.',
-      'Create an IT Hardware ticket with your asset tag (`QLV-XXXX`) and shipping address if remote.',
+      'Include your device asset tag and shipping address if remote.',
+      'Defective batteries or keyboards qualify for loaner hardware during repairs.',
     ],
     keywords: ['laptop', 'macbook', 'monitor', 'keyboard', 'mouse', 'charger', 'headset', 'hardware', 'repair', 'broken', 'dock'],
     slaNote: 'Hardware requests fulfilled in 2 business days.',
@@ -126,87 +123,30 @@ export const HELPDESK_KB: KbArticle[] = [
     category: 'HR',
     topic: 'Benefits',
     title: 'Health Insurance, Wellness Stipend & Learning Budget',
-    summary: 'Group medical cover includes spouse + children + 2 parents. Annual learning budget is $1,500; wellness stipend is $75/month.',
+    summary: 'Manage group medical cards, wellness claims, and annual learning reimbursements through HR.',
     steps: [
-      'Download e-health cards via Portal → Benefits → Insurance.',
-      'Submit Udemy/conference/book receipts under Learning Budget for 100% reimbursement (with manager sign-off above $500).',
-      'Wellness stipend covers gym, ergonomic chair, or mental health sessions.',
+      'Download e-health cards via Portal -> Benefits -> Insurance.',
+      'Submit course, book, or conference receipts under Learning Budget.',
+      'Raise an HR Benefits ticket for dependent additions or claim escalations.',
     ],
     keywords: ['insurance', 'health', 'medical', 'benefits', 'wellness', 'gym', 'learning', 'course', 'stipend', 'dependent'],
     slaNote: 'HR Benefits team responds within 1 business day.',
   },
 ];
 
-export const DEFAULT_TICKETS: HelpdeskTicket[] = [
-  {
-    id: 'QLV-1042',
-    title: 'Conference room 3B WiFi drops every 10 minutes',
-    description: 'Multiple engineers experiencing intermittent disconnects on QELVARA-CORP near the west glass wall during standup.',
-    category: 'IT',
-    topic: 'WiFi',
-    priority: 'high',
-    status: 'in_progress',
-    requester: 'Meera Iyer',
-    assignee: 'Kabir Rao',
-    slaTarget: 'Today, 4:30 PM',
-    createdAt: new Date(Date.now() - 1000 * 60 * 95).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 22).toISOString(),
-  },
-  {
-    id: 'QLV-1041',
-    title: 'Annual leave carry-forward balance mismatch',
-    description: 'Dashboard displays 7 carried-forward days instead of 10 from last year after the January reset.',
-    category: 'HR',
-    topic: 'Leave',
-    priority: 'medium',
-    status: 'open',
-    requester: 'Arjun Nair',
-    assignee: 'Ananya Verma',
-    slaTarget: 'Tomorrow, 11:00 AM',
-    createdAt: new Date(Date.now() - 1000 * 60 * 210).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 210).toISOString(),
-  },
-  {
-    id: 'QLV-1040',
-    title: 'SSO account locked after password rotation',
-    description: 'Unable to log into email or Slack after rotating password on mobile; authenticator push loops.',
-    category: 'IT',
-    topic: 'Password',
-    priority: 'urgent',
-    status: 'resolved',
-    requester: 'Rohan Mehta',
-    assignee: 'Kabir Rao',
-    slaTarget: 'Resolved in 18m',
-    createdAt: new Date(Date.now() - 1000 * 60 * 390).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 310).toISOString(),
-  },
-  {
-    id: 'QLV-1039',
-    title: 'Confirm December payslip tax deduction breakdown',
-    description: 'Requesting itemized HRA exemption calculation reflected on the latest monthly statement.',
-    category: 'HR',
-    topic: 'Salary',
-    priority: 'low',
-    status: 'open',
-    requester: 'Priya Sharma',
-    assignee: 'Ananya Verma',
-    slaTarget: 'In 1 business day',
-    createdAt: new Date(Date.now() - 1000 * 60 * 620).toISOString(),
-    updatedAt: new Date(Date.now() - 1000 * 60 * 620).toISOString(),
-  },
-];
-
-export function searchKb(query: string): KbArticle[] {
+export function searchKbArticles(articles: KbArticle[], query: string): KbArticle[] {
   const q = query.toLowerCase();
-  const scored = HELPDESK_KB.map((article) => {
-    let score = 0;
-    for (const kw of article.keywords) {
-      if (q.includes(kw)) score += kw.length > 4 ? 3 : 2;
-    }
-    if (q.includes(article.topic.toLowerCase())) score += 4;
-    if (q.includes(article.category.toLowerCase())) score += 1;
-    return { article, score };
-  })
+  const scored = articles
+    .map((article) => {
+      let score = 0;
+      for (const kw of article.keywords) {
+        if (q.includes(kw.toLowerCase())) score += kw.length > 4 ? 3 : 2;
+      }
+      if (q.includes(article.topic.toLowerCase())) score += 4;
+      if (q.includes(article.title.toLowerCase())) score += 5;
+      if (q.includes(article.category.toLowerCase())) score += 1;
+      return { article, score };
+    })
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
@@ -256,7 +196,7 @@ export function inferTicketMetadata(text: string): {
     priority = 'low';
   }
 
-  const assignee = category === 'HR' ? 'Ananya Verma' : 'Kabir Rao';
+  const assignee = category === 'HR' ? 'HR Desk' : 'IT Helpdesk';
   const slaTarget =
     priority === 'urgent'
       ? 'Within 30 mins'

@@ -21,12 +21,12 @@ Real-time AI assistant web application featuring **WebSocket streaming with Goog
 ## ✨ Features
 
 ### 1. Real-Time Streaming Chat & Voice Conversation
-- **Multiplexed WebSocket (`/ws`)**: Token-by-token streaming replies with instant abort/stop support and automatic reconnection.
-- **Google Gemini Integration (`@google/genai`)**: Supports `gemini-2.5-flash`, `gemini-3-flash-preview`, `gemini-3.8-flash`, `gemini-2.5-pro`, and `gemini-3.1-pro-preview` with live function calling.
+- **Multiplexed WebSocket (`/ws`)**: Token-by-token streaming replies with instant abort/stop support, `ping`/`pong`, and automatic reconnection.
+- **Google Gemini Integration (`@google/genai`)**: Supports `gemini-2.5-flash`, `gemini-3-flash-preview`, `gemini-3.8-flash`, `gemini-2.5-pro`, and `gemini-3.1-pro-preview` with live function calling and a real **Test Connection** endpoint (`POST /api/config/test`).
 - **Dual-Mode Voice Studio**:
-  - **Gemini Live API (`/ws/live`)**: Native bidirectional PCM audio proxy (16 kHz Int16 input → 24 kHz Int16 output) using `gemini-3.8-live`, with live input/output transcripts, barge-in interruption, and live tool calls.
-  - **Browser Voice Mode**: Instant zero-config Web Speech API (`SpeechRecognition` + `speechSynthesis`) streaming directly over `/ws` with real-time mic waveform visualization.
-- **Works Out of the Box**: Includes a built-in **Local Engine** so every workflow (streaming, voice, tickets, analysis, and MCP drafts) runs immediately even before adding a `GEMINI_API_KEY`.
+  - **Gemini Live API (`/ws/live`)**: Native bidirectional PCM audio proxy (16 kHz Int16 input → 24 kHz Int16 output) using `gemini-3.8-live` — strictly waits for `setupComplete` before forwarding mic audio, uses a zero-gain node to prevent audio feedback, surfaces live tickets/drafts, and supports barge-in interruption.
+  - **Browser Voice Mode**: Instant Web Speech API (`SpeechRecognition` + `speechSynthesis`) streaming over `/ws` with real-time mic FFT orb visualization (never re-speaks stale history).
+- **Zero Fake AI**: Without `GEMINI_API_KEY`, QELVARA never fabricates canned AI replies — open-ended chat/analysis clearly prompts for your real key, while deterministic HR/IT policy lookups, ticket CRUD, and Gmail/WhatsApp/Instagram draft composing still run live.
 
 ### 2. HR / IT Helpdesk Mode & Live Ticket Dashboard
 - Instant knowledge-base answers for **Leave policy**, **Salary / payroll / payslips / tax**, **WiFi (`QELVARA-CORP` & guest access)**, **Password reset / MFA / SSO lockouts**, **VPN**, **Hardware**, and **Benefits**.
@@ -49,7 +49,7 @@ Real-time AI assistant web application featuring **WebSocket streaming with Goog
   2. The plugin resolves the contact from the editable **Contacts Directory** and creates a `pending_confirmation` draft.
   3. **Gemini is never given an auto-send tool**, and `/api/mcp/drafts/:id/confirm` requires explicit `confirmed: true` (or a one-time server `confirmToken` over MCP RPC). Unconfirmed send attempts are blocked and recorded in the **MCP Audit Log**.
   4. Review, **Edit** recipient/subject/body inline, **Cancel**, or click **Confirm & Send**.
-- **Safe Sandbox vs. Live API Delivery**: Without provider tokens, every plugin executes in clearly labeled **Sandbox Delivery** mode and records the full receipt and audit trail locally. Add provider tokens in `.env` to dispatch live via the Gmail REST API, WhatsApp Business Cloud API, or Instagram Messaging API.
+- **Real Live API Delivery vs. Honest Deep-Link Handoff**: No fake `sandbox` sent receipts! Configure **Gmail SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`) or OAuth2**, **WhatsApp Business Cloud API**, or **Instagram Messaging API (IGSID)** directly in **MCP Hub → Configure** (with live **Test Connection** verification) to dispatch real messages from the server. When API credentials aren't configured yet, confirming a draft generates a real deep link (`mail.google.com/mail/?view=cm...`, `wa.me/<phone>?text=...`, or `instagram.com/<handle>/` with clipboard copy) to send directly from your real account.
 
 ### 5. Premium Dark UI & QELVARA Branding
 - Deep obsidian glass aesthetic (`#07090F`) paired with aurora cyan (`#22D3EE`) and boon amber-gold (`#F59E0B`) accents, custom geometric QELVARA prism emblem, and `Space Grotesk` + `Inter` + `JetBrains Mono` typography.
@@ -132,7 +132,9 @@ npm start
 | `GEMINI_API_KEY` | No* | — | Live Gemini streaming & Gemini Live voice (*runs Local Engine if empty*) |
 | `GEMINI_MODEL` | No | `gemini-2.5-flash` | Default Gemini model for streaming chat |
 | `GEMINI_LIVE_MODEL` | No | `gemini-3.8-live` | Gemini Live WebSocket audio model |
-| `GMAIL_ACCESS_TOKEN` | No | — | OAuth2 token with `gmail.send` scope (Sandbox mode if empty) |
+| `GMAIL_USER` | No | — | Gmail address for real SMTP sending via App Password |
+| `GMAIL_APP_PASSWORD` | No | — | 16-char Google App Password for live Gmail SMTP delivery |
+| `GMAIL_ACCESS_TOKEN` | No | — | OAuth2 token with `gmail.send` scope (alternative to SMTP) |
 | `GMAIL_FROM_EMAIL` | No | — | Optional sender email address for Gmail MIME header |
 | `WHATSAPP_ACCESS_TOKEN` | No | — | Meta WhatsApp Business Cloud API access token |
 | `WHATSAPP_PHONE_NUMBER_ID` | No | — | Meta WhatsApp sender Phone Number ID |

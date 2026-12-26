@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, PhoneOff, Radio, Send, Volume2, VolumeX, X, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Radio,
+  Send,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { getWsUrl } from '../api';
 import {
   createBrowserSpeechRecognition,
@@ -7,7 +18,7 @@ import {
   PcmAudioPlayer,
   SpeechRecognitionLike,
 } from '../audio/voiceEngine';
-import { PublicConfig } from '../types';
+import { HelpdeskTicket, MessageDraft, PublicConfig } from '../types';
 import { stripMarkdownForSpeech } from '../utils/markdown';
 
 interface VoiceOverlayProps {
@@ -35,23 +46,29 @@ export function VoiceOverlay({
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [userTranscript, setUserTranscript] = useState('');
   const [assistantTranscript, setAssistantTranscript] = useState('');
+  const [liveEvents, setLiveEvents] = useState<string[]>([]);
   const [manualText, setManualText] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState(0);
 
   const liveWsRef = useRef<WebSocket | null>(null);
+  const liveReadyRef = useRef(false);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const zeroGainRef = useRef<GainNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
   const playerRef = useRef<PcmAudioPlayer | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const lastSpokenMsgId = useRef<string | null>(null);
+  // Snapshot message id present when Voice Studio opens so old replies are NEVER re-spoken!
+  const baselineMsgIdRef = useRef<string | null>(null);
+  const lastSpokenMsgIdRef = useRef<string | null>(null);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
 
   const stopEverything = () => {
+    liveReadyRef.current = false;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -59,6 +76,10 @@ export function VoiceOverlay({
     if (processorRef.current) {
       processorRef.current.disconnect();
       processorRef.current = null;
+    }
+    if (zeroGainRef.current) {
+      zeroGainRef.current.disconnect();
+      zeroGainRef.current = null;
     }
     if (audioCtxRef.current) {
       audioCtxRef.current.close().catch(() => {});
@@ -69,12 +90,13 @@ export function VoiceOverlay({
       mediaStreamRef.current = null;
     }
     if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
+      const rec = recognitionRef.current;
       recognitionRef.current = null;
+      try {
+        rec.stop();
+      } catch {
+        // already stopped
+      }
     }
     if (liveWsRef.current) {
       liveWsRef.current.close();
@@ -88,23 +110,34 @@ export function VoiceOverlay({
   };
 
   useEffect(() => {
-    if (!open) {
-      stopEverything();
+    if (open) {
+      // Capture baseline message ID when opened — never speak stale chat history
+      baselineMsgIdRef.current = latestAssistantReply?.id || null;
+      lastSpokenMsgIdRef.current = latestAssistantReply?.id || null;
+      setUserTranscript('');
+      setAssistantTranscript('');
+      setLiveEvents([]);
       setErrorMsg(null);
+      setEngine(config.geminiConfigured ? 'gemini-live' : 'browser');
+    } else {
+      stopEverything();
     }
     return () => stopEverything();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // Speak back streaming assistant replies in browser voice mode
+  // Speak only strictly NEW assistant replies generated after Voice Studio opened
   useEffect(() => {
     if (!open || engine !== 'browser' || !latestAssistantReply) return;
+    if (latestAssistantReply.id === baselineMsgIdRef.current) return;
+
     setAssistantTranscript(latestAssistantReply.text);
     if (latestAssistantReply.streaming) {
       setStatus('thinking');
       return;
     }
-    if (lastSpokenMsgId.current === latestAssistantReply.id) return;
-    lastSpokenMsgId.current = latestAssistantReply.id;
+    if (lastSpokenMsgIdRef.current === latestAssistantReply.id) return;
+    lastSpokenMsgIdRef.current = latestAssistantReply.id;
 
     if (ttsEnabled && 'speechSynthesis' in window && latestAssistantReply.text) {
       window.speechSynthesis.cancel();
@@ -146,7 +179,7 @@ export function VoiceOverlay({
     setUserTranscript('');
     const rec = createBrowserSpeechRecognition();
     if (!rec) {
-      setErrorMsg('Web Speech API is unavailable in this browser. You can still type below or switch to Chrome/Edge.');
+      setErrorMsg('Web Speech API is unavailable in this browser. Try Chrome/Edge or type a message below.');
       setStatus('error');
       return;
     }
@@ -155,8 +188,10 @@ export function VoiceOverlay({
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
       startVisualizer(stream);
-    } catch {
-      // Allow SpeechRecognition attempt or explain mic permission
+    } catch (err) {
+      setErrorMsg(
+        `Microphone access failed (${err instanceof Error ? err.message : 'permission denied'}). You can still type below.`
+      );
     }
 
     rec.continuous = true;
@@ -197,7 +232,7 @@ export function VoiceOverlay({
       rec.start();
       setStatus('listening');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to start microphone.');
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to start speech recognition.');
       setStatus('error');
     }
   };
@@ -207,6 +242,7 @@ export function VoiceOverlay({
     setErrorMsg(null);
     setUserTranscript('');
     setAssistantTranscript('');
+    setLiveEvents([]);
     setStatus('connecting');
 
     try {
@@ -224,7 +260,9 @@ export function VoiceOverlay({
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === 'live:ready') {
+            liveReadyRef.current = true;
             setStatus('listening');
+            setLiveEvents((prev) => [`Connected to ${msg.model}`, ...prev].slice(0, 4));
           } else if (msg.type === 'live:audio' && msg.data) {
             setStatus('speaking');
             playerRef.current?.playBase64Pcm24k(msg.data);
@@ -232,34 +270,48 @@ export function VoiceOverlay({
             setUserTranscript((prev) => `${prev} ${msg.text}`.trim());
           } else if (msg.type === 'live:output_transcript' && msg.text) {
             setAssistantTranscript((prev) => `${prev} ${msg.text}`.trim());
+          } else if (msg.type === 'live:ticket' && msg.ticket) {
+            const t = msg.ticket as HelpdeskTicket;
+            setLiveEvents((prev) => [`Ticket ${t.id} created (${t.category} · ${t.priority})`, ...prev].slice(0, 4));
+          } else if (msg.type === 'live:draft' && msg.draft) {
+            const d = msg.draft as MessageDraft;
+            setLiveEvents((prev) => [`${d.pluginId.toUpperCase()} draft ${d.id} awaiting confirmation in MCP Hub`, ...prev].slice(0, 4));
           } else if (msg.type === 'live:interrupted') {
             playerRef.current?.stopAll();
             setStatus('listening');
           } else if (msg.type === 'live:turn_complete') {
             setStatus('listening');
           } else if (msg.type === 'live:error') {
+            liveReadyRef.current = false;
             setErrorMsg(msg.message || 'Gemini Live connection failed.');
             setStatus('error');
           }
         } catch {
-          // ignore
+          // ignore malformed frame
         }
       };
 
       ws.onopen = () => {
+        // Connect ScriptProcessor through a zero-gain node so Chromium fires onaudioprocess with zero audio feedback
         const processor = ctx.createScriptProcessor(4096, 1, 1);
+        const zeroGain = ctx.createGain();
+        zeroGain.gain.value = 0;
         processorRef.current = processor;
+        zeroGainRef.current = zeroGain;
+
         processor.onaudioprocess = (e) => {
-          if (mutedRef.current || ws.readyState !== WebSocket.OPEN) return;
+          if (mutedRef.current || !liveReadyRef.current || ws.readyState !== WebSocket.OPEN) return;
           const b64 = downsampleToPcm16Base64(e.inputBuffer.getChannelData(0), ctx.sampleRate, 16000);
           ws.send(JSON.stringify({ type: 'audio', data: b64 }));
         };
         source.connect(processor);
-        processor.connect(ctx.destination);
+        processor.connect(zeroGain);
+        zeroGain.connect(ctx.destination);
       };
 
       ws.onerror = () => {
-        setErrorMsg('WebSocket /ws/live connection error. Try Instant Browser Voice.');
+        liveReadyRef.current = false;
+        setErrorMsg('WebSocket /ws/live connection failed. Check Settings or switch to Browser WS.');
         setStatus('error');
       };
     } catch (err) {
@@ -284,7 +336,7 @@ export function VoiceOverlay({
     if (!text) return;
     setManualText('');
     setUserTranscript(text);
-    if (engine === 'gemini-live' && liveWsRef.current?.readyState === WebSocket.OPEN) {
+    if (engine === 'gemini-live' && liveReadyRef.current && liveWsRef.current?.readyState === WebSocket.OPEN) {
       liveWsRef.current.send(JSON.stringify({ type: 'text', text }));
     } else {
       setStatus('thinking');
@@ -298,17 +350,16 @@ export function VoiceOverlay({
   const orbScale = 1 + audioLevel * 0.34;
   const statusLabel: Record<VoiceStatus, string> = {
     idle: 'Ready to converse',
-    connecting: 'Connecting Gemini Live WebSocket…',
+    connecting: 'Awaiting Gemini Live setupComplete…',
     listening: 'Listening… speak naturally',
-    thinking: 'Streaming response via WebSocket…',
+    thinking: 'Processing via WebSocket…',
     speaking: 'QELVARA is speaking…',
-    error: 'Voice unavailable',
+    error: 'Voice error',
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#04060b]/88 p-4 backdrop-blur-xl">
       <div className="animate-in-soft relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-cyan-500/25 bg-gradient-to-b from-[#0f1628] via-[#090e1a] to-[#060911] shadow-2xl shadow-cyan-950/30">
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800/80 px-6 py-4">
           <div className="flex items-center gap-2.5">
             <Radio className={`h-4 w-4 ${isActive ? 'text-cyan-400 animate-pulse' : 'text-slate-400'}`} />
@@ -337,7 +388,7 @@ export function VoiceOverlay({
                   setEngine('gemini-live');
                 }}
                 disabled={!config.geminiConfigured}
-                title={config.geminiConfigured ? 'Native bidirectional Gemini Live PCM audio' : 'Add GEMINI_API_KEY in Settings to enable'}
+                title={config.geminiConfigured ? 'Native Gemini Live PCM audio' : 'Add GEMINI_API_KEY in Settings first'}
                 className={`rounded-lg px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   engine === 'gemini-live' ? 'bg-amber-500/20 text-amber-200' : 'text-slate-400 hover:text-white'
                 }`}
@@ -345,17 +396,13 @@ export function VoiceOverlay({
                 Gemini Live
               </button>
             </div>
-            <button
-              onClick={onClose}
-              className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-            >
+            <button onClick={onClose} className="rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
-        {/* Interactive Orb Stage */}
-        <div className="flex flex-col items-center px-6 py-8">
+        <div className="flex flex-col items-center px-6 py-7">
           <div className="relative flex h-44 w-44 items-center justify-center">
             <div
               className="absolute inset-0 rounded-full border border-cyan-400/20 transition-transform duration-100"
@@ -374,18 +421,14 @@ export function VoiceOverlay({
               }`}
               aria-label={isActive ? 'Stop voice session' : 'Start voice session'}
             >
-              {isActive ? (
-                <Mic className="h-10 w-10 text-cyan-200" />
-              ) : (
-                <Mic className="h-10 w-10 text-slate-300" />
-              )}
+              <Mic className={`h-10 w-10 ${isActive ? 'text-cyan-200' : 'text-slate-300'}`} />
             </button>
           </div>
 
-          <p className="mt-4 text-xs text-slate-400">
+          <p className="mt-3 text-xs text-slate-400">
             {isActive
-              ? 'Click the orb or hang up to stop'
-              : `Tap the orb to start ${engine === 'gemini-live' ? 'Gemini Live PCM audio' : 'hands-free Web Speech over WebSocket'}`}
+              ? 'Click the orb or End Voice to stop'
+              : `Tap Start Voice for ${engine === 'gemini-live' ? 'Gemini Live bidirectional PCM audio' : 'live Web Speech over /ws'}`}
           </p>
 
           {errorMsg && (
@@ -395,7 +438,16 @@ export function VoiceOverlay({
             </div>
           )}
 
-          {/* Live Transcripts */}
+          {liveEvents.length > 0 && (
+            <div className="mt-3 flex w-full flex-wrap gap-1.5">
+              {liveEvents.map((ev, i) => (
+                <span key={i} className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10.5px] text-emerald-200">
+                  <CheckCircle2 className="h-3 w-3" /> {ev}
+                </span>
+              ))}
+            </div>
+          )}
+
           <div className="mt-5 grid w-full gap-3 sm:grid-cols-2">
             <div className="min-h-[84px] rounded-2xl border border-slate-800 bg-[#060911] p-3.5">
               <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">You said</p>
@@ -406,12 +458,11 @@ export function VoiceOverlay({
             <div className="min-h-[84px] rounded-2xl border border-cyan-500/20 bg-[#060a14] p-3.5">
               <p className="text-[10.5px] font-semibold uppercase tracking-wider text-cyan-400">QELVARA</p>
               <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-cyan-50/90">
-                {assistantTranscript ? stripMarkdownForSpeech(assistantTranscript) : 'Streaming answer appears & speaks here.'}
+                {assistantTranscript ? stripMarkdownForSpeech(assistantTranscript) : 'New spoken replies appear here.'}
               </p>
             </div>
           </div>
 
-          {/* Controls */}
           <div className="mt-5 flex items-center gap-3">
             <button
               onClick={() => setMuted((m) => !m)}
@@ -459,12 +510,11 @@ export function VoiceOverlay({
           </div>
         </div>
 
-        {/* Quick text-to-voice simulation bar */}
         <form onSubmit={handleManualSubmit} className="flex items-center gap-2 border-t border-slate-800/80 bg-[#070b14] px-5 py-3.5">
           <input
             value={manualText}
             onChange={(e) => setManualText(e.target.value)}
-            placeholder="Or type a message to send inside the live voice session…"
+            placeholder="Or type a message inside the live voice session…"
             className="flex-1 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400/50 focus:outline-none"
           />
           <button

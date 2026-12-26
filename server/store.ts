@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_TICKETS, HelpdeskTicket } from './helpdesk.js';
+import { DEFAULT_HELPDESK_KB, HelpdeskTicket, KbArticle } from './helpdesk.js';
 import { ProblemAnalysis } from './analyzer.js';
-import { DEFAULT_CONTACTS } from './mcp/contacts.js';
 import { Contact, McpAuditEntry, MessageDraft, PluginId } from './mcp/types.js';
 
 export type AssistantMode = 'chat' | 'helpdesk' | 'analysis' | 'mcp';
@@ -13,8 +12,10 @@ export interface StoredMessage {
   content: string;
   mode: AssistantMode;
   timestamp: string;
-  provider?: 'gemini' | 'local';
+  provider?: 'gemini' | 'action-router' | 'system';
   model?: string;
+  error?: boolean;
+  errorCode?: string;
   analysis?: ProblemAnalysis;
   draftIds?: string[];
   ticketIds?: string[];
@@ -34,6 +35,7 @@ export interface Conversation {
 export interface AppState {
   conversations: Conversation[];
   tickets: HelpdeskTicket[];
+  kb: KbArticle[];
   drafts: MessageDraft[];
   contacts: Contact[];
   enabledPlugins: Record<PluginId, boolean>;
@@ -49,27 +51,18 @@ function createInitialState(): AppState {
   return {
     conversations: [
       {
-        id: 'conv-welcome',
-        title: 'Welcome to QELVARA',
+        id: 'conv-main',
+        title: 'New Conversation',
         mode: 'chat',
         createdAt: now,
         updatedAt: now,
-        messages: [
-          {
-            id: 'msg-welcome',
-            role: 'assistant',
-            mode: 'chat',
-            provider: 'local',
-            timestamp: now,
-            content:
-              'Welcome to **QELVARA** — *Ask a question, get an answer like a boon.*\n\nI stream responses in real time over WebSockets and unify four capabilities in one dark workspace:\n\n- **Real-Time Chat & Voice**: Instant streaming answers with hands-free voice conversations.\n- **HR & IT Helpdesk**: Leave, salary, WiFi, and password guidance plus live support ticket creation.\n- **Problem Analysis**: Structured step-by-step decomposition for technical, algorithmic, or strategic questions.\n- **MCP Plugin Hub (Gmail, WhatsApp, Instagram)**: Compose messages to anyone by name, inspect the draft, and send **only after you confirm**.\n\nTry a quick prompt below or open the **Voice Console** in the top bar.',
-          },
-        ],
+        messages: [],
       },
     ],
-    tickets: DEFAULT_TICKETS,
+    tickets: [],
+    kb: DEFAULT_HELPDESK_KB,
     drafts: [],
-    contacts: DEFAULT_CONTACTS,
+    contacts: [],
     enabledPlugins: {
       gmail: true,
       whatsapp: true,
@@ -82,10 +75,10 @@ function createInitialState(): AppState {
         pluginId: 'registry',
         method: 'initialize',
         status: 'ok',
-        summary: 'QELVARA MCP Host booted with Gmail, WhatsApp, and Instagram plugins (human confirmation gate enforced).',
+        summary: 'QELVARA MCP Host initialized with Gmail, WhatsApp, and Instagram plugins (human confirmation gate enforced).',
       },
     ],
-    ticketCounter: 1043,
+    ticketCounter: 1001,
   };
 }
 
@@ -99,17 +92,18 @@ export function getState(): AppState {
       const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as Partial<AppState>;
       const fallback = createInitialState();
       state = {
-        conversations: Array.isArray(parsed.conversations) && parsed.conversations.length ? parsed.conversations : fallback.conversations,
-        tickets: Array.isArray(parsed.tickets) ? parsed.tickets : fallback.tickets,
-        drafts: Array.isArray(parsed.drafts) ? parsed.drafts : fallback.drafts,
-        contacts: Array.isArray(parsed.contacts) && parsed.contacts.length ? parsed.contacts : fallback.contacts,
+        conversations: Array.isArray(parsed.conversations) ? parsed.conversations : fallback.conversations,
+        tickets: Array.isArray(parsed.tickets) ? parsed.tickets : [],
+        kb: Array.isArray(parsed.kb) && parsed.kb.length > 0 ? parsed.kb : fallback.kb,
+        drafts: Array.isArray(parsed.drafts) ? parsed.drafts : [],
+        contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
         enabledPlugins: {
           gmail: parsed.enabledPlugins?.gmail ?? true,
           whatsapp: parsed.enabledPlugins?.whatsapp ?? true,
           instagram: parsed.enabledPlugins?.instagram ?? true,
         },
         auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : fallback.auditLog,
-        ticketCounter: typeof parsed.ticketCounter === 'number' ? parsed.ticketCounter : fallback.ticketCounter,
+        ticketCounter: typeof parsed.ticketCounter === 'number' ? parsed.ticketCounter : 1001,
       };
       return state;
     }
@@ -125,7 +119,7 @@ export function persistState(): void {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     persistStateNow();
-  }, 150);
+  }, 100);
 }
 
 export function persistStateNow(): void {
@@ -147,8 +141,6 @@ export function getNextTicketId(): string {
 }
 
 export function sanitizeDraftForClient(draft: MessageDraft) {
-  // Never expose raw confirmToken to list APIs unless needed; actually client uses confirm endpoint by draftId
-  // Keeping confirmToken server-side guarantees an LLM or untrusted script cannot auto-send without hitting the human UI confirm endpoint.
   const { confirmToken: _hidden, ...publicDraft } = draft;
   return publicDraft;
 }

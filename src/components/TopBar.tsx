@@ -14,8 +14,8 @@ interface TopBarProps {
 
 const VIEW_LABELS: Record<ActiveView, { title: string; subtitle: string }> = {
   chat: { title: 'Real-Time AI Assistant', subtitle: 'WebSocket Streaming · Helpdesk · Analysis · MCP' },
-  helpdesk: { title: 'HR / IT Helpdesk', subtitle: 'Live ticket dashboard & instant policy lookup' },
-  analysis: { title: 'Problem Analysis Mode', subtitle: 'Structured step-by-step reasoning & verification' },
+  helpdesk: { title: 'HR / IT Helpdesk', subtitle: 'Live ticket dashboard & editable knowledge base' },
+  analysis: { title: 'Problem Analysis Mode', subtitle: 'Structured step-by-step reasoning via Gemini' },
   mcp: { title: 'MCP Plugin Hub', subtitle: 'Gmail · WhatsApp · Instagram confirmation gate' },
 };
 
@@ -57,21 +57,18 @@ export function TopBar({
           </button>
         )}
 
-        {/* Engine Pill */}
         <button
           onClick={onOpenSettings}
           className={`hidden items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition sm:inline-flex ${
             config.geminiConfigured
               ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20'
-              : 'border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+              : 'border-amber-500/35 bg-amber-500/12 text-amber-200 hover:bg-amber-500/20'
           }`}
-          title="Click to configure Gemini API key & models"
         >
           <span className={`h-1.5 w-1.5 rounded-full ${config.geminiConfigured ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-          {config.geminiConfigured ? config.geminiModel : 'Local Engine'}
+          {config.geminiConfigured ? config.geminiModel : 'Add Gemini Key'}
         </button>
 
-        {/* WS Status Pill */}
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
             wsConnected
@@ -83,7 +80,6 @@ export function TopBar({
           <span className="hidden md:inline">{wsConnected ? 'WS Live' : 'Offline'}</span>
         </span>
 
-        {/* Voice Studio Button */}
         <button
           onClick={onOpenVoice}
           className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-md shadow-cyan-500/15 transition hover:brightness-110"
@@ -92,7 +88,6 @@ export function TopBar({
           <span className="hidden sm:inline">Voice</span>
         </button>
 
-        {/* Settings */}
         <button
           onClick={onOpenSettings}
           className="rounded-xl border border-slate-800 bg-slate-900/75 p-2 text-slate-300 transition hover:border-slate-600 hover:text-white"

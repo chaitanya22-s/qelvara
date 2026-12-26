@@ -1,29 +1,29 @@
 import { FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 import WebSocket from 'ws';
 import { getConfig, hasGeminiKey } from './config.js';
-import { buildLocalProblemAnalysis, ProblemAnalysis } from './analyzer.js';
-import { searchKb } from './helpdesk.js';
+import { ProblemAnalysis } from './analyzer.js';
+import { searchKbArticles } from './helpdesk.js';
 import { listTools } from './mcp/registry.js';
-import { AssistantMode, StoredMessage } from './store.js';
-import { OrchestratorCallbacks, runDemoEngine } from './demoEngine.js';
+import { AssistantMode, getState, StoredMessage } from './store.js';
+import { OrchestratorCallbacks, runDirectActionRouter } from './demoEngine.js';
 
 function getSystemInstruction(mode: AssistantMode): string {
   const modeHint =
     mode === 'helpdesk'
       ? 'You are focused on HR & IT Helpdesk mode. Answer leave, salary, WiFi, password, VPN, benefits, and hardware questions using lookup_helpdesk_policy. Whenever the user asks to raise/create/log a ticket or reports a blocking issue, call create_support_ticket.'
       : mode === 'analysis'
-        ? 'You are focused on Problem Analysis mode. Always explain the solution clearly step-by-step: Understanding, Key Constraints, Step-by-Step Solution, Trade-offs/Alternatives, Complexity or Risks, and Verification.'
+        ? 'You are focused on Problem Analysis mode. Explain the solution clearly step-by-step: Understanding, Key Constraints, Step-by-Step Solution, Trade-offs/Alternatives, Complexity or Risks, and Verification.'
         : mode === 'mcp'
-          ? 'You are focused on MCP Messaging mode. Help the user compose messages via Gmail, WhatsApp, or Instagram using the compose_draft tools. ALWAYS emphasize that drafts await explicit user confirmation before sending.'
-          : 'You are QELVARA, a sharp, warm, concise real-time AI assistant. Tagline: "Ask a question, get an answer like a boon."';
+          ? 'You are focused on MCP Messaging mode. Help the user compose messages via Gmail, WhatsApp, or Instagram using the compose_draft tools. Never invent fake email addresses or phone numbers — leave the optional field blank if the user has not provided it and it is not in Contacts. Always state that drafts await user confirmation before sending.'
+          : 'You are QELVARA, a sharp, concise real-time AI assistant. Tagline: "Ask a question, get an answer like a boon."';
 
   return `${modeHint}
 
-CRITICAL SAFETY RULE:
+CRITICAL RULES:
 - For Gmail, WhatsApp, and Instagram messaging, you ONLY have draft-composition tools (gmail_compose_draft, whatsapp_compose_draft, instagram_compose_draft).
-- You must NEVER claim a message was already sent. Always inform the user that a draft card is ready for their review and explicit confirmation before sending.
-- When answering HR/IT questions (leave, salary, WiFi, password, VPN, hardware, benefits), use lookup_helpdesk_policy for accurate company policy.
-- Format responses in crisp, scannable Markdown.`;
+- NEVER claim a message was already sent. Always inform the user to review the draft card and confirm/open it.
+- Use lookup_helpdesk_policy for company HR/IT questions.
+- Respond in crisp, scannable Markdown.`;
 }
 
 function getGeminiToolDeclarations(): FunctionDeclaration[] {
@@ -47,26 +47,24 @@ function getGeminiToolDeclarations(): FunctionDeclaration[] {
   decls.push(
     {
       name: 'lookup_helpdesk_policy',
-      description: 'Search QELVARA internal HR & IT knowledge base for leave, salary, WiFi, password, VPN, hardware, or benefits policy.',
+      description: 'Search QELVARA HR & IT knowledge base articles for leave, salary, WiFi, password, VPN, hardware, or benefits policy.',
       parameters: {
         type: Type.OBJECT,
-        properties: {
-          query: { type: Type.STRING, description: 'User HR or IT topic query' },
-        },
+        properties: { query: { type: Type.STRING, description: 'HR or IT topic query' } },
         required: ['query'],
       },
     },
     {
       name: 'create_support_ticket',
-      description: 'Create a live HR or IT support ticket that immediately appears on the QELVARA Helpdesk Dashboard.',
+      description: 'Create a real HR or IT support ticket broadcasted live to the Helpdesk Dashboard.',
       parameters: {
         type: Type.OBJECT,
         properties: {
-          title: { type: Type.STRING, description: 'Short descriptive ticket title' },
-          description: { type: Type.STRING, description: 'Detailed description of the issue or request' },
-          category: { type: Type.STRING, description: 'Either HR or IT' },
-          priority: { type: Type.STRING, description: 'One of: low, medium, high, urgent' },
-          requester: { type: Type.STRING, description: 'Name of the employee requesting help (optional)' },
+          title: { type: Type.STRING, description: 'Short ticket title' },
+          description: { type: Type.STRING, description: 'Detailed issue description' },
+          category: { type: Type.STRING, description: 'HR or IT' },
+          priority: { type: Type.STRING, description: 'low, medium, high, or urgent' },
+          requester: { type: Type.STRING, description: 'Optional requester name' },
         },
         required: ['title', 'description'],
       },
@@ -76,15 +74,39 @@ function getGeminiToolDeclarations(): FunctionDeclaration[] {
   return decls;
 }
 
-async function generateStructuredAnalysis(
-  ai: GoogleGenAI,
-  model: string,
-  prompt: string
-): Promise<ProblemAnalysis> {
+export async function testGeminiConnection(): Promise<{ ok: boolean; latencyMs: number; model: string; reply?: string; error?: string }> {
+  const cfg = getConfig();
+  if (!cfg.geminiApiKey) {
+    return { ok: false, latencyMs: 0, model: cfg.geminiModel, error: 'GEMINI_API_KEY is not configured.' };
+  }
+  const started = Date.now();
   try {
+    const ai = new GoogleGenAI({ apiKey: cfg.geminiApiKey });
     const res = await ai.models.generateContent({
-      model,
-      contents: `Analyze this problem thoroughly and return ONLY valid JSON matching the exact schema:
+      model: cfg.geminiModel,
+      contents: 'Reply with exactly: OK',
+      config: { temperature: 0 },
+    });
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      model: cfg.geminiModel,
+      reply: (res.text || 'OK').trim(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      model: cfg.geminiModel,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function generateStructuredAnalysis(ai: GoogleGenAI, model: string, prompt: string): Promise<ProblemAnalysis | null> {
+  const res = await ai.models.generateContent({
+    model,
+    contents: `Analyze this problem thoroughly and return ONLY valid JSON matching the exact schema:
 {
   "title": string,
   "domain": string,
@@ -101,20 +123,17 @@ async function generateStructuredAnalysis(
 }
 
 Problem: ${prompt}`,
-      config: {
-        responseMimeType: 'application/json',
-        temperature: 0.3,
-      },
-    });
-    const text = res.text || '';
-    const parsed = JSON.parse(text) as ProblemAnalysis;
-    if (Array.isArray(parsed.steps) && parsed.steps.length > 0 && parsed.finalAnswer) {
-      return parsed;
-    }
-  } catch (err) {
-    console.warn('Structured analysis fallback:', err instanceof Error ? err.message : err);
+    config: {
+      responseMimeType: 'application/json',
+      temperature: 0.25,
+    },
+  });
+  const text = (res.text || '').trim();
+  const parsed = JSON.parse(text) as ProblemAnalysis;
+  if (Array.isArray(parsed.steps) && parsed.steps.length > 0 && parsed.finalAnswer) {
+    return parsed;
   }
-  return buildLocalProblemAnalysis(prompt);
+  return null;
 }
 
 export async function runAssistantTurn(
@@ -122,10 +141,24 @@ export async function runAssistantTurn(
   mode: AssistantMode,
   history: StoredMessage[],
   callbacks: OrchestratorCallbacks
-): Promise<{ text: string; provider: 'gemini' | 'local'; model: string }> {
+): Promise<{ text: string; provider: 'gemini' | 'action-router' | 'system'; model: string; error?: boolean; errorCode?: string }> {
+  // Without GEMINI_API_KEY, still execute real deterministic actions (tickets, real KB lookup, MCP drafts).
+  // For open-ended AI chat & analysis, return an honest error asking the user to configure GEMINI_API_KEY.
   if (!hasGeminiKey()) {
-    const text = await runDemoEngine(prompt, mode, history, callbacks);
-    return { text, provider: 'local', model: 'qelvara-local-engine' };
+    const actionRes = await runDirectActionRouter(prompt, mode, callbacks);
+    if (actionRes.handled) {
+      return { text: actionRes.text, provider: 'action-router', model: 'direct-action-router' };
+    }
+    const errText =
+      'Live generative AI requires a **Google Gemini API key** (`GEMINI_API_KEY`).\n\nOpen **Settings** (top-right gear icon), paste your key from Google AI Studio, and click **Test Connection**.\n\n*You can already run live HR/IT policy lookups, create real-time tickets (`Create an IT ticket for ...`), and compose real Gmail/WhatsApp/Instagram drafts right now.*';
+    callbacks.onDelta(errText);
+    return {
+      text: errText,
+      provider: 'system',
+      model: 'gemini-key-required',
+      error: true,
+      errorCode: 'GEMINI_KEY_REQUIRED',
+    };
   }
 
   const cfg = getConfig();
@@ -134,6 +167,7 @@ export async function runAssistantTurn(
   const systemInstruction = getSystemInstruction(mode);
 
   const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = history
+    .filter((m) => !m.error)
     .slice(-12)
     .map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
@@ -141,25 +175,27 @@ export async function runAssistantTurn(
     }));
   contents.push({ role: 'user', parts: [{ text: prompt }] });
 
+  let fullText = '';
+  const analysisPromise =
+    mode === 'analysis'
+      ? generateStructuredAnalysis(ai, cfg.geminiModel, prompt).catch((err) => {
+          callbacks.onToolEvent({
+            name: 'structured_analysis',
+            status: 'error',
+            summary: err instanceof Error ? err.message : String(err),
+          });
+          return null;
+        })
+      : null;
+
   try {
-    let fullText = '';
-
-    // Kick off structured problem analysis in parallel if in analysis mode
-    const analysisPromise =
-      mode === 'analysis' ? generateStructuredAnalysis(ai, cfg.geminiModel, prompt) : null;
-
-    // Loop up to 3 tool rounds
     for (let round = 0; round < 3; round++) {
       if (callbacks.signal.aborted) break;
 
       const stream = await ai.models.generateContentStream({
         model: cfg.geminiModel,
         contents: contents as never,
-        config: {
-          systemInstruction,
-          tools,
-          temperature: 0.4,
-        },
+        config: { systemInstruction, tools, temperature: 0.4 },
       });
 
       const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
@@ -179,7 +215,6 @@ export async function runAssistantTurn(
 
       if (functionCalls.length === 0) break;
 
-      // Append model turn containing function calls
       contents.push({
         role: 'model',
         parts: functionCalls.map((fc) => ({ functionCall: fc })),
@@ -189,20 +224,12 @@ export async function runAssistantTurn(
       for (const fc of functionCalls) {
         const name = fc.name || '';
         const args = (fc.args || {}) as Record<string, unknown>;
-        callbacks.onToolEvent({
-          name,
-          status: 'running',
-          summary: `Executing tool ${name}…`,
-        });
+        callbacks.onToolEvent({ name, status: 'running', summary: `Executing ${name}…` });
 
         try {
           if (name === 'lookup_helpdesk_policy') {
-            const articles = searchKb(String(args.query || prompt));
-            callbacks.onToolEvent({
-              name,
-              status: 'ok',
-              summary: `Matched ${articles.length} policy article(s).`,
-            });
+            const articles = searchKbArticles(getState().kb, String(args.query || prompt));
+            callbacks.onToolEvent({ name, status: 'ok', summary: `Matched ${articles.length} policy article(s).` });
             responseParts.push({
               functionResponse: {
                 name,
@@ -233,50 +260,45 @@ export async function runAssistantTurn(
               requester: args.requester ? String(args.requester) : undefined,
             });
             callbacks.onTicket(ticket);
-            callbacks.onToolEvent({
-              name,
-              status: 'ok',
-              summary: `Created ticket ${ticket.id} (${ticket.category} · ${ticket.priority}).`,
-            });
-            responseParts.push({
-              functionResponse: { name, response: { ticket } },
-            });
-          } else if (name === 'gmail_compose_draft' || name === 'whatsapp_compose_draft' || name === 'instagram_compose_draft') {
+            callbacks.onToolEvent({ name, status: 'ok', summary: `Created ${ticket.id} (${ticket.category} · ${ticket.priority}).` });
+            responseParts.push({ functionResponse: { name, response: { ticket } } });
+          } else if (
+            name === 'gmail_compose_draft' ||
+            name === 'whatsapp_compose_draft' ||
+            name === 'instagram_compose_draft'
+          ) {
             const pluginId = name.split('_')[0] as 'gmail' | 'whatsapp' | 'instagram';
             const draft = callbacks.createDraft({
               pluginId,
               recipientName: String(args.recipientName || 'Recipient'),
               recipientTarget: String(args.recipientEmail || args.recipientPhone || args.recipientHandle || ''),
-              subject: pluginId === 'gmail' ? String(args.subject || 'Quick note') : undefined,
+              subject: pluginId === 'gmail' ? String(args.subject || 'Message') : undefined,
               body: String(args.body || ''),
             });
             callbacks.onDraft(draft);
             callbacks.onToolEvent({
               name,
               status: 'awaiting_confirmation',
-              summary: `Draft ${draft.id} created — awaiting explicit user confirmation.`,
+              summary: `Draft ${draft.id} prepared — awaiting user confirmation.`,
             });
             responseParts.push({
               functionResponse: {
                 name,
                 response: {
                   status: 'pending_confirmation',
-                  message: 'Draft card displayed to user. It has NOT been sent. Ask the user to review and click Confirm & Send.',
+                  deliveryMode: draft.deliveryMode,
+                  message: 'Draft card displayed to user. It has NOT been sent yet. Ask the user to review and confirm.',
                   draft,
                 },
               },
             });
           } else {
-            responseParts.push({
-              functionResponse: { name, response: { error: `Unknown tool: ${name}` } },
-            });
+            responseParts.push({ functionResponse: { name, response: { error: `Unknown tool: ${name}` } } });
           }
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err);
           callbacks.onToolEvent({ name, status: 'error', summary: errMsg });
-          responseParts.push({
-            functionResponse: { name, response: { error: errMsg } },
-          });
+          responseParts.push({ functionResponse: { name, response: { error: errMsg } } });
         }
       }
 
@@ -289,34 +311,28 @@ export async function runAssistantTurn(
 
     if (analysisPromise) {
       const analysis = await analysisPromise;
-      callbacks.onAnalysis(analysis);
+      if (analysis) callbacks.onAnalysis(analysis);
     }
 
-    return { text: fullText || 'Done — check the interactive cards above for details.', provider: 'gemini', model: cfg.geminiModel };
+    return { text: fullText || 'Completed.', provider: 'gemini', model: cfg.geminiModel };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
-    console.error('Gemini error, falling back gracefully:', errMsg);
-    callbacks.onToolEvent({
-      name: 'gemini_stream',
-      status: 'error',
-      summary: `Gemini API failed (${errMsg.slice(0, 80)}); using Local Engine fallback.`,
-    });
-    const fallbackNote = `> *Note: Live Gemini request returned an error (\`${errMsg.slice(0, 120)}\`). Answering via QELVARA Local Engine:*\n\n`;
-    callbacks.onDelta(fallbackNote);
-    const localText = await runDemoEngine(prompt, mode, history, callbacks);
-    return { text: fallbackNote + localText, provider: 'local', model: 'qelvara-local-fallback' };
+    callbacks.onToolEvent({ name: 'gemini_stream', status: 'error', summary: errMsg.slice(0, 140) });
+    const message = `**Gemini API error** (\`${cfg.geminiModel}\`): ${errMsg}`;
+    callbacks.onDelta(message);
+    return { text: message, provider: 'gemini', model: cfg.geminiModel, error: true, errorCode: 'GEMINI_API_ERROR' };
   }
 }
 
 /**
- * Bidirectional proxy between Browser WebSocket and Gemini Live API (gemini-3.8-live).
+ * Bidirectional proxy between Browser WebSocket and Gemini Live API.
+ * Strictly waits for Gemini's `setupComplete` before emitting `live:ready` and forwarding audio.
  */
 export function attachGeminiLiveProxy(
   clientWs: WebSocket,
   handlers: {
     createTicket: OrchestratorCallbacks['createTicket'];
     createDraft: OrchestratorCallbacks['createDraft'];
-    onEvent: (event: Record<string, unknown>) => void;
   }
 ) {
   const cfg = getConfig();
@@ -325,7 +341,7 @@ export function attachGeminiLiveProxy(
       JSON.stringify({
         type: 'live:error',
         code: 'NO_API_KEY',
-        message: 'GEMINI_API_KEY not configured. Use Instant Browser Voice mode or add a key in Settings.',
+        message: 'GEMINI_API_KEY is not configured. Add it in Settings to use Gemini Live PCM audio, or use Browser Voice WS.',
       })
     );
     clientWs.close();
@@ -334,6 +350,7 @@ export function attachGeminiLiveProxy(
 
   const upstreamUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(cfg.geminiApiKey)}`;
   const upstream = new WebSocket(upstreamUrl);
+  let setupReady = false;
 
   const sendToClient = (payload: Record<string, unknown>) => {
     if (clientWs.readyState === WebSocket.OPEN) {
@@ -351,7 +368,7 @@ export function attachGeminiLiveProxy(
         systemInstruction: {
           parts: [
             {
-              text: 'You are QELVARA, a warm, concise real-time voice AI assistant. Tagline: Ask a question, get an answer like a boon. Keep spoken replies crisp and natural. For Gmail, WhatsApp, or Instagram messages, use compose_draft tools and tell the user to confirm the draft on screen before sending.',
+              text: 'You are QELVARA, a warm, concise real-time voice AI assistant. Tagline: Ask a question, get an answer like a boon. Keep spoken replies natural and brief. For Gmail, WhatsApp, or Instagram messages, call compose_draft tools and tell the user to confirm the draft on screen before sending.',
             },
           ],
         },
@@ -367,12 +384,18 @@ export function attachGeminiLiveProxy(
       },
     };
     upstream.send(JSON.stringify(setupMessage));
-    sendToClient({ type: 'live:ready', model: cfg.geminiLiveModel });
   });
 
   upstream.on('message', (data) => {
     try {
       const msg = JSON.parse(data.toString());
+
+      if (msg.setupComplete) {
+        setupReady = true;
+        sendToClient({ type: 'live:ready', model: cfg.geminiLiveModel });
+        return;
+      }
+
       if (msg.serverContent) {
         const sc = msg.serverContent;
         if (sc.modelTurn?.parts) {
@@ -408,7 +431,7 @@ export function attachGeminiLiveProxy(
           let result: unknown = { ok: false };
           try {
             if (name === 'lookup_helpdesk_policy') {
-              result = { articles: searchKb(String(args.query || '')) };
+              result = { articles: searchKbArticles(getState().kb, String(args.query || '')) };
             } else if (name === 'create_support_ticket') {
               const ticket = handlers.createTicket({
                 title: String(args.title || 'Voice support request'),
@@ -422,7 +445,6 @@ export function attachGeminiLiveProxy(
                     ? args.priority
                     : undefined,
               });
-              handlers.onEvent({ type: 'ticket:created', payload: ticket });
               sendToClient({ type: 'live:ticket', ticket });
               result = { ticket };
             } else if (/_compose_draft$/.test(name)) {
@@ -431,7 +453,7 @@ export function attachGeminiLiveProxy(
                 pluginId,
                 recipientName: String(args.recipientName || 'Recipient'),
                 recipientTarget: String(args.recipientEmail || args.recipientPhone || args.recipientHandle || ''),
-                subject: pluginId === 'gmail' ? String(args.subject || 'Quick note') : undefined,
+                subject: pluginId === 'gmail' ? String(args.subject || 'Message') : undefined,
                 body: String(args.body || ''),
               });
               sendToClient({ type: 'live:draft', draft });
@@ -447,39 +469,42 @@ export function attachGeminiLiveProxy(
         }
       }
     } catch (err) {
-      console.error('Failed to parse Gemini Live message:', err);
+      console.error('Failed to parse Gemini Live frame:', err);
     }
   });
 
   upstream.on('error', (err) => {
-    sendToClient({ type: 'live:error', message: err.message });
+    sendToClient({ type: 'live:error', message: `Gemini Live upstream error: ${err.message}` });
   });
 
-  upstream.on('close', () => {
-    sendToClient({ type: 'live:closed' });
+  upstream.on('close', (code, reason) => {
+    const r = reason?.toString() || '';
+    if (!setupReady && code !== 1000) {
+      sendToClient({
+        type: 'live:error',
+        message: `Gemini Live closed during setup (code ${code}${r ? `: ${r}` : ''}). Check your API key and live model name (${cfg.geminiLiveModel}).`,
+      });
+    } else {
+      sendToClient({ type: 'live:closed', code, reason: r });
+    }
     if (clientWs.readyState === WebSocket.OPEN) clientWs.close();
   });
 
   clientWs.on('message', (raw) => {
-    if (upstream.readyState !== WebSocket.OPEN) return;
+    if (!setupReady || upstream.readyState !== WebSocket.OPEN) return;
     try {
       const msg = JSON.parse(raw.toString()) as { type: string; data?: string; text?: string };
       if (msg.type === 'audio' && msg.data) {
         upstream.send(
           JSON.stringify({
-            realtimeInput: {
-              audio: {
-                data: msg.data,
-                mimeType: 'audio/pcm;rate=16000',
-              },
-            },
+            realtimeInput: { audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' } },
           })
         );
       } else if (msg.type === 'text' && msg.text) {
         upstream.send(JSON.stringify({ realtimeInput: { text: msg.text } }));
       }
     } catch {
-      // Ignore malformed client frames
+      // Ignore malformed frames
     }
   });
 

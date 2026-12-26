@@ -4,14 +4,19 @@ export type PluginId = 'gmail' | 'whatsapp' | 'instagram';
 export type TicketCategory = 'HR' | 'IT';
 export type TicketPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
-export type DraftStatus = 'pending_confirmation' | 'sent' | 'cancelled' | 'failed';
+export type DraftStatus = 'pending_confirmation' | 'sent' | 'handed_off' | 'cancelled' | 'failed';
 
 export interface PublicConfig {
   geminiConfigured: boolean;
   geminiModel: string;
   geminiLiveModel: string;
   availableModels: { id: string; label: string }[];
-  connectors: Record<PluginId, 'live' | 'sandbox'>;
+  connectors: Record<PluginId, 'live' | 'handoff'>;
+  connectorDetails?: {
+    gmail: { authType: 'oauth' | 'smtp' | 'none'; account: string };
+    whatsapp: { phoneNumberIdSet: boolean; tokenSet: boolean };
+    instagram: { igUserIdSet: boolean; tokenSet: boolean };
+  };
 }
 
 export interface AnalysisStep {
@@ -49,8 +54,10 @@ export interface ChatMessage {
   content: string;
   mode: AssistantMode;
   timestamp: string;
-  provider?: 'gemini' | 'local';
+  provider?: 'gemini' | 'action-router' | 'system';
   model?: string;
+  error?: boolean;
+  errorCode?: string;
   analysis?: ProblemAnalysis;
   draftIds?: string[];
   ticketIds?: string[];
@@ -117,7 +124,7 @@ export interface McpPluginManifest {
   version: string;
   protocol: string;
   enabled: boolean;
-  mode: 'live' | 'sandbox';
+  mode: 'live' | 'handoff';
   accent: string;
   capabilities: string[];
   tools: McpToolSchema[];
@@ -132,7 +139,8 @@ export interface MessageDraft {
   subject?: string;
   body: string;
   status: DraftStatus;
-  deliveryMode: 'live' | 'sandbox';
+  deliveryMode: 'live' | 'handoff';
+  handoffUrl?: string;
   externalMessageId?: string;
   errorMessage?: string;
   createdAt: string;
@@ -157,7 +165,7 @@ export interface McpAuditEntry {
   pluginId: PluginId | 'registry';
   method: string;
   toolName?: string;
-  status: 'ok' | 'blocked' | 'error' | 'awaiting_confirmation';
+  status: 'ok' | 'blocked' | 'error' | 'awaiting_confirmation' | 'handoff';
   summary: string;
   metadata?: Record<string, unknown>;
 }

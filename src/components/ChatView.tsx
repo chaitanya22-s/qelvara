@@ -4,6 +4,7 @@ import {
   BrainCircuit,
   Headphones,
   Instagram,
+  KeyRound,
   Mail,
   MessageCircle,
   Mic,
@@ -13,7 +14,7 @@ import {
   Ticket,
   Wrench,
 } from 'lucide-react';
-import { AssistantMode, ChatMessage, HelpdeskTicket, MessageDraft } from '../types';
+import { AssistantMode, ChatMessage, HelpdeskTicket, MessageDraft, PublicConfig } from '../types';
 import { MarkdownContent } from '../utils/markdown';
 import { AnalysisCard } from './AnalysisCard';
 import { BrandMark } from './BrandLogo';
@@ -21,20 +22,22 @@ import { DraftConfirmCard } from './DraftConfirmCard';
 
 interface ChatViewProps {
   mode: AssistantMode;
+  config: PublicConfig;
   onChangeMode: (m: AssistantMode) => void;
   messages: ChatMessage[];
   drafts: MessageDraft[];
   tickets: HelpdeskTicket[];
   isStreaming: boolean;
-  onSend: (prompt: string) => void;
+  onSend: (prompt: string, forceMode?: AssistantMode) => void;
   onStop: () => void;
   onOpenVoice: () => void;
+  onOpenSettings: () => void;
   onOpenHelpdesk: () => void;
   onUpdateDraft: (
     id: string,
     updates: { recipientName?: string; recipientTarget?: string; subject?: string; body?: string }
   ) => Promise<void>;
-  onConfirmDraft: (id: string) => Promise<{ note: string }>;
+  onConfirmDraft: (id: string) => Promise<{ draft: MessageDraft; note: string }>;
   onCancelDraft: (id: string) => Promise<void>;
 }
 
@@ -44,53 +47,54 @@ const STARTER_CARDS = [
     badge: 'HR / IT Helpdesk',
     icon: Headphones,
     accent: 'text-cyan-300',
-    title: 'Raise a WiFi outage ticket',
-    prompt: 'Create an urgent IT ticket — conference room 3B WiFi keeps disconnecting during calls',
+    title: 'Create a real IT ticket',
+    prompt: 'Create an urgent IT ticket — conference room WiFi keeps disconnecting during calls',
   },
   {
     mode: 'helpdesk' as AssistantMode,
     badge: 'HR Policy',
     icon: Ticket,
     accent: 'text-violet-300',
-    title: 'Leave & salary info',
-    prompt: 'How many annual and sick leaves do we get, and when are salaries credited?',
+    title: 'Look up leave policy',
+    prompt: 'How many annual, sick, and casual leaves do employees receive?',
   },
   {
     mode: 'analysis' as AssistantMode,
     badge: 'Problem Analysis',
     icon: BrainCircuit,
     accent: 'text-amber-300',
-    title: 'Step-by-step analysis',
-    prompt: 'Analyze step by step how to optimize a slow O(n²) array lookup algorithm into O(n)',
+    title: 'Analyze a problem (Gemini)',
+    prompt: 'Analyze step by step how to optimize an O(n²) array lookup algorithm into O(n)',
   },
   {
     mode: 'mcp' as AssistantMode,
     badge: 'WhatsApp MCP',
     icon: MessageCircle,
     accent: 'text-emerald-300',
-    title: 'Draft WhatsApp message',
-    prompt: 'Send a WhatsApp message to Priya saying I will join standup 10 minutes late',
+    title: 'Draft a WhatsApp message',
+    prompt: 'Send a WhatsApp message to Team saying I will join standup in 10 minutes',
   },
   {
     mode: 'mcp' as AssistantMode,
     badge: 'Gmail MCP',
     icon: Mail,
     accent: 'text-rose-300',
-    title: 'Draft Gmail email',
-    prompt: 'Email Arjun about Friday sprint review saying please share the updated Figma deck beforehand',
+    title: 'Draft a Gmail email',
+    prompt: 'Email alex@example.com about Friday sprint review saying please share the agenda',
   },
   {
     mode: 'mcp' as AssistantMode,
     badge: 'Instagram MCP',
     icon: Instagram,
     accent: 'text-pink-300',
-    title: 'Draft Instagram DM',
-    prompt: 'DM Rohan on Instagram congratulating him on the QELVARA launch',
+    title: 'Draft an Instagram DM',
+    prompt: 'DM @username on Instagram saying congrats on the launch!',
   },
 ];
 
 export function ChatView({
   mode,
+  config,
   onChangeMode,
   messages,
   drafts,
@@ -99,6 +103,7 @@ export function ChatView({
   onSend,
   onStop,
   onOpenVoice,
+  onOpenSettings,
   onOpenHelpdesk,
   onUpdateDraft,
   onConfirmDraft,
@@ -106,16 +111,24 @@ export function ChatView({
 }: ChatViewProps) {
   const [input, setInput] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, messages[messages.length - 1]?.content, drafts.length]);
 
-  const submit = (text?: string) => {
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [input]);
+
+  const submit = (text?: string, forceMode?: AssistantMode) => {
     const val = (text ?? input).trim();
     if (!val || isStreaming) return;
-    setInput('');
-    onSend(val);
+    if (text === undefined) setInput('');
+    onSend(val, forceMode);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -127,29 +140,41 @@ export function ChatView({
 
   const draftById = new Map(drafts.map((d) => [d.id, d]));
   const ticketById = new Map(tickets.map((t) => [t.id, t]));
-
-  const isAnalysisHero = mode === 'analysis' && messages.filter((m) => m.mode === 'analysis').length === 0;
+  const isEmpty = messages.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Scrollable Message Stream */}
       <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="mx-auto max-w-4xl space-y-5">
-          {/* Hero Header when starting fresh or in Analysis mode */}
-          {(messages.length <= 1 || isAnalysisHero) && (
+          {!config.geminiConfigured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-100">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 shrink-0 text-amber-300" />
+                <span>
+                  Add your <code className="font-mono text-amber-200">GEMINI_API_KEY</code> for live Gemini streaming, Problem Analysis &amp; Gemini Live voice. Tickets, KB &amp; MCP drafts already work live.
+                </span>
+              </div>
+              <button
+                onClick={onOpenSettings}
+                className="shrink-0 rounded-lg bg-amber-400 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-300"
+              >
+                Add Key
+              </button>
+            </div>
+          )}
+
+          {isEmpty && (
             <div className="animate-in-soft rounded-3xl border border-slate-800/80 bg-gradient-to-br from-[#0e1526]/90 via-[#0a0f1c]/85 to-[#11121c]/85 p-6 sm:p-8">
-              <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-4">
-                  <BrandMark className="h-14 w-14 shrink-0" />
-                  <div>
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-300">
-                      <Sparkles className="h-3 w-3" />
-                      {mode === 'analysis' ? 'Problem Analysis Mode' : 'Real-Time AI Oracle'}
-                    </div>
-                    <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight sm:text-3xl text-gradient-boon">
-                      {mode === 'analysis' ? 'Break down any problem step by step.' : 'Ask a question, get an answer like a boon.'}
-                    </h1>
+              <div className="flex items-center gap-4">
+                <BrandMark className="h-14 w-14 shrink-0" />
+                <div>
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-300">
+                    <Sparkles className="h-3 w-3" />
+                    {mode === 'analysis' ? 'Problem Analysis Mode' : 'Real-Time AI Assistant'}
                   </div>
+                  <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight sm:text-3xl text-gradient-boon">
+                    {mode === 'analysis' ? 'Break down any problem step by step.' : 'Ask a question, get an answer like a boon.'}
+                  </h1>
                 </div>
               </div>
 
@@ -159,7 +184,7 @@ export function ChatView({
                     key={card.title}
                     onClick={() => {
                       onChangeMode(card.mode);
-                      submit(card.prompt);
+                      submit(card.prompt, card.mode);
                     }}
                     className="glass-card group rounded-2xl p-3.5 text-left"
                   >
@@ -178,14 +203,10 @@ export function ChatView({
             </div>
           )}
 
-          {/* Messages */}
           {messages.map((msg) => {
             const isUser = msg.role === 'user';
             return (
-              <div
-                key={msg.id}
-                className={`animate-in-soft flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
-              >
+              <div key={msg.id} className={`animate-in-soft flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
                 {!isUser && <BrandMark className="mt-1 h-8 w-8 shrink-0" />}
 
                 <div className={`min-w-0 ${isUser ? 'max-w-[82%]' : 'flex-1 max-w-[92%]'}`}>
@@ -196,15 +217,14 @@ export function ChatView({
                         <Mic className="h-2.5 w-2.5" /> voice
                       </span>
                     )}
-                    {!isUser && msg.provider && (
+                    {!isUser && msg.model && (
                       <span className="rounded bg-slate-800/80 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-400">
-                        {msg.provider === 'gemini' ? msg.model || 'gemini' : 'local-engine'}
+                        {msg.model}
                       </span>
                     )}
                     <span>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
 
-                  {/* Tool execution trace chips */}
                   {!isUser && msg.toolEvents && msg.toolEvents.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {msg.toolEvents.map((evt, idx) => (
@@ -225,49 +245,52 @@ export function ChatView({
                     </div>
                   )}
 
-                  {/* Message bubble */}
                   <div
                     className={
                       isUser
                         ? 'rounded-2xl rounded-tr-sm border border-cyan-500/30 bg-gradient-to-br from-cyan-500/20 to-sky-600/15 px-4 py-2.5 text-sm leading-relaxed text-white'
-                        : 'rounded-2xl rounded-tl-sm border border-slate-800/90 bg-[#0c1220]/90 px-4 py-3'
+                        : msg.error
+                          ? 'rounded-2xl rounded-tl-sm border border-amber-500/40 bg-amber-500/10 px-4 py-3'
+                          : 'rounded-2xl rounded-tl-sm border border-slate-800/90 bg-[#0c1220]/90 px-4 py-3'
                     }
                   >
                     {isUser ? (
                       <p className="whitespace-pre-wrap">{msg.content}</p>
                     ) : (
-                      <MarkdownContent content={msg.content} streaming={msg.streaming} />
+                      <>
+                        <MarkdownContent content={msg.content} streaming={msg.streaming} />
+                        {msg.errorCode === 'GEMINI_KEY_REQUIRED' && (
+                          <button
+                            onClick={onOpenSettings}
+                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-amber-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950"
+                          >
+                            <KeyRound className="h-3.5 w-3.5" />
+                            Configure GEMINI_API_KEY
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
 
-                  {/* Inline Helpdesk Ticket Card */}
                   {!isUser && msg.ticketIds && msg.ticketIds.length > 0 && (
                     <div className="mt-2.5 space-y-2">
                       {msg.ticketIds.map((tid) => {
                         const t = ticketById.get(tid);
                         if (!t) return null;
                         return (
-                          <div
-                            key={tid}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3"
-                          >
+                          <div key={tid} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 py-3">
                             <div className="flex items-center gap-3 min-w-0">
                               <Ticket className="h-5 w-5 shrink-0 text-cyan-300" />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 text-xs">
                                   <span className="font-mono font-bold text-cyan-200">{t.id}</span>
-                                  <span className="rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300">
-                                    {t.priority}
-                                  </span>
+                                  <span className="rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-300">{t.priority}</span>
                                   <span className="text-slate-400">{t.category} · {t.status}</span>
                                 </div>
                                 <p className="truncate text-xs font-medium text-white">{t.title}</p>
                               </div>
                             </div>
-                            <button
-                              onClick={onOpenHelpdesk}
-                              className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/25"
-                            >
+                            <button onClick={onOpenHelpdesk} className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/25">
                               Open Dashboard <ArrowUpRight className="h-3 w-3" />
                             </button>
                           </div>
@@ -276,10 +299,8 @@ export function ChatView({
                     </div>
                   )}
 
-                  {/* Inline Problem Analysis Card */}
                   {!isUser && msg.analysis && <AnalysisCard analysis={msg.analysis} />}
 
-                  {/* Inline MCP Draft Confirmation Card */}
                   {!isUser && msg.draftIds && msg.draftIds.length > 0 && (
                     <div className="mt-2">
                       {msg.draftIds.map((did) => {
@@ -306,10 +327,8 @@ export function ChatView({
         </div>
       </div>
 
-      {/* Composer Dock */}
       <div className="shrink-0 border-t border-slate-800/75 bg-[#070b14]/90 px-4 pt-2.5 pb-4 backdrop-blur-xl sm:px-6">
         <div className="mx-auto max-w-4xl">
-          {/* Quick Mode Pills */}
           <div className="mb-2 flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -343,6 +362,7 @@ export function ChatView({
             </button>
 
             <textarea
+              ref={textareaRef}
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -351,10 +371,10 @@ export function ChatView({
                 mode === 'helpdesk'
                   ? 'Ask about leave, salary, WiFi, password — or say "Create a ticket for..."'
                   : mode === 'analysis'
-                    ? 'Paste any problem statement, bug, or question for step-by-step analysis…'
+                    ? 'Paste any problem statement for live Gemini step-by-step analysis…'
                     : mode === 'mcp'
-                      ? 'Say "Email Arjun about..." or "WhatsApp Priya..." or "DM Rohan on Instagram..."'
-                      : 'Ask QELVARA anything — answers stream live over WebSocket…'
+                      ? 'Say "Email name@domain.com about..." or "WhatsApp +91... saying..."'
+                      : 'Ask QELVARA anything — real-time WebSocket streaming…'
               }
               className="max-h-36 flex-1 resize-none bg-transparent py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none"
             />
@@ -378,9 +398,6 @@ export function ChatView({
               </button>
             )}
           </div>
-          <p className="mt-1.5 text-center text-[10.5px] text-slate-500">
-            MCP emails &amp; DMs are always held in draft review until you explicitly click <strong className="text-amber-300/90">Confirm &amp; Send</strong>.
-          </p>
         </div>
       </div>
     </div>

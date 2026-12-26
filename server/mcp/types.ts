@@ -1,6 +1,6 @@
 export type PluginId = 'gmail' | 'whatsapp' | 'instagram';
 
-export type DraftStatus = 'pending_confirmation' | 'sent' | 'cancelled' | 'failed';
+export type DraftStatus = 'pending_confirmation' | 'sent' | 'handed_off' | 'cancelled' | 'failed';
 
 export interface Contact {
   id: string;
@@ -35,7 +35,7 @@ export interface McpPluginManifest {
   version: string;
   protocol: string;
   enabled: boolean;
-  mode: 'live' | 'sandbox';
+  mode: 'live' | 'handoff';
   accent: string;
   capabilities: string[];
   tools: McpToolSchema[];
@@ -46,12 +46,13 @@ export interface MessageDraft {
   id: string;
   pluginId: PluginId;
   recipientName: string;
-  recipientTarget: string; // email, phone, or @handle
-  subject?: string; // Gmail only
+  recipientTarget: string;
+  subject?: string;
   body: string;
   status: DraftStatus;
   confirmToken: string;
-  deliveryMode: 'live' | 'sandbox';
+  deliveryMode: 'live' | 'handoff';
+  handoffUrl?: string;
   externalMessageId?: string;
   errorMessage?: string;
   createdAt: string;
@@ -66,7 +67,7 @@ export interface McpAuditEntry {
   pluginId: PluginId | 'registry';
   method: string;
   toolName?: string;
-  status: 'ok' | 'blocked' | 'error' | 'awaiting_confirmation';
+  status: 'ok' | 'blocked' | 'error' | 'awaiting_confirmation' | 'handoff';
   summary: string;
   metadata?: Record<string, unknown>;
 }
@@ -82,5 +83,7 @@ export interface McpPluginAdapter {
   tools: McpToolSchema[];
   isLiveConfigured: () => boolean;
   resolveTarget: (contact: Contact | null, rawTarget?: string) => string;
-  deliver: (draft: MessageDraft) => Promise<{ externalId: string; mode: 'live' | 'sandbox'; note: string }>;
+  buildHandoffUrl: (draft: Pick<MessageDraft, 'recipientTarget' | 'subject' | 'body'>) => string;
+  deliver: (draft: MessageDraft) => Promise<{ externalId?: string; mode: 'live' | 'handoff'; handoffUrl?: string; note: string }>;
+  testConnection: () => Promise<{ ok: boolean; detail: string }>;
 }

@@ -34,7 +34,7 @@ export function addAudit(entry: Omit<McpAuditEntry, 'id' | 'timestamp'>): McpAud
   };
   const s = getState();
   s.auditLog.unshift(record);
-  if (s.auditLog.length > 150) s.auditLog.length = 150;
+  if (s.auditLog.length > 200) s.auditLog.length = 200;
   persistState();
   broadcast('mcp:audit', record);
   return record;
@@ -49,12 +49,17 @@ export function listPlugins(): McpPluginManifest[] {
     version: adapter.version,
     protocol: 'MCP 2025-03-26',
     enabled: s.enabledPlugins[adapter.id],
-    mode: adapter.isLiveConfigured() ? 'live' : 'sandbox',
+    mode: adapter.isLiveConfigured() ? 'live' : 'handoff',
     accent: adapter.accent,
     capabilities: adapter.capabilities,
     tools: adapter.tools,
     envKeys: adapter.envKeys,
   }));
+}
+
+export function broadcastPluginManifest(pluginId: PluginId) {
+  const manifest = listPlugins().find((p) => p.id === pluginId);
+  if (manifest) broadcast('mcp:plugin_toggled', manifest);
 }
 
 export function listTools(onlyEnabled = true): McpToolSchema[] {
@@ -86,6 +91,30 @@ export function togglePlugin(pluginId: PluginId, enabled: boolean): McpPluginMan
   return manifest;
 }
 
+export async function testPluginConnection(pluginId: PluginId): Promise<{ ok: boolean; detail: string }> {
+  const adapter = ADAPTERS[pluginId];
+  if (!adapter) throw new Error(`Unknown MCP plugin: ${pluginId}`);
+  try {
+    const result = await adapter.testConnection();
+    addAudit({
+      pluginId,
+      method: 'plugin/test',
+      status: result.ok ? 'ok' : 'error',
+      summary: result.detail,
+    });
+    return result;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    addAudit({
+      pluginId,
+      method: 'plugin/test',
+      status: 'error',
+      summary: `Connection test failed: ${detail}`,
+    });
+    return { ok: false, detail };
+  }
+}
+
 export interface ComposeDraftInput {
   pluginId: PluginId;
   recipientName: string;
@@ -98,9 +127,8 @@ export interface ComposeDraftInput {
 export function composeDraft(input: ComposeDraftInput): MessageDraft {
   const s = getState();
   const adapter = ADAPTERS[input.pluginId];
-  if (!adapter) {
-    throw new Error(`Unsupported plugin: ${input.pluginId}`);
-  }
+  if (!adapter) throw new Error(`Unsupported plugin: ${input.pluginId}`);
+
   if (!s.enabledPlugins[input.pluginId]) {
     addAudit({
       pluginId: input.pluginId,
@@ -117,6 +145,8 @@ export function composeDraft(input: ComposeDraftInput): MessageDraft {
     matchContact(s.contacts, input.recipientName);
   const resolvedName = contact?.name || input.recipientName.trim() || 'Recipient';
   const resolvedTarget = adapter.resolveTarget(contact, input.recipientTarget);
+  const subject = input.pluginId === 'gmail' ? (input.subject?.trim() || 'Message') : undefined;
+  const body = input.body.trim();
 
   const now = new Date().toISOString();
   const draft: MessageDraft = {
@@ -124,11 +154,12 @@ export function composeDraft(input: ComposeDraftInput): MessageDraft {
     pluginId: input.pluginId,
     recipientName: resolvedName,
     recipientTarget: resolvedTarget,
-    subject: input.pluginId === 'gmail' ? (input.subject?.trim() || `Quick note from QELVARA`) : undefined,
-    body: input.body.trim(),
+    subject,
+    body,
     status: 'pending_confirmation',
     confirmToken: crypto.randomBytes(16).toString('hex'),
-    deliveryMode: adapter.isLiveConfigured() ? 'live' : 'sandbox',
+    deliveryMode: adapter.isLiveConfigured() ? 'live' : 'handoff',
+    handoffUrl: adapter.buildHandoffUrl({ recipientTarget: resolvedTarget, subject, body }),
     createdAt: now,
     updatedAt: now,
     conversationId: input.conversationId,
@@ -142,8 +173,8 @@ export function composeDraft(input: ComposeDraftInput): MessageDraft {
     method: 'tools/call',
     toolName: `${input.pluginId}_compose_draft`,
     status: 'awaiting_confirmation',
-    summary: `Draft ${draft.id} prepared for ${draft.recipientName} (${draft.recipientTarget}) — awaiting explicit user confirmation.`,
-    metadata: { draftId: draft.id, plugin: input.pluginId },
+    summary: `Draft ${draft.id} prepared for ${draft.recipientName}${draft.recipientTarget ? ` (${draft.recipientTarget})` : ' (target needed)'} — awaiting user confirmation.`,
+    metadata: { draftId: draft.id, plugin: input.pluginId, deliveryMode: draft.deliveryMode },
   });
 
   broadcast('draft:created', sanitizeDraftForClient(draft));
@@ -157,13 +188,14 @@ export function updateDraft(
   const s = getState();
   const draft = s.drafts.find((d) => d.id === draftId);
   if (!draft) throw new Error(`Draft not found: ${draftId}`);
-  if (draft.status !== 'pending_confirmation') {
+  if (draft.status !== 'pending_confirmation' && draft.status !== 'failed') {
     throw new Error(`Draft ${draftId} can no longer be edited (status: ${draft.status}).`);
   }
+  const adapter = ADAPTERS[draft.pluginId];
   if (typeof updates.recipientName === 'string' && updates.recipientName.trim()) {
     draft.recipientName = updates.recipientName.trim();
   }
-  if (typeof updates.recipientTarget === 'string' && updates.recipientTarget.trim()) {
+  if (typeof updates.recipientTarget === 'string') {
     draft.recipientTarget = updates.recipientTarget.trim();
   }
   if (draft.pluginId === 'gmail' && typeof updates.subject === 'string') {
@@ -172,6 +204,10 @@ export function updateDraft(
   if (typeof updates.body === 'string' && updates.body.trim()) {
     draft.body = updates.body.trim();
   }
+  draft.status = 'pending_confirmation';
+  draft.errorMessage = undefined;
+  draft.deliveryMode = adapter.isLiveConfigured() ? 'live' : 'handoff';
+  draft.handoffUrl = adapter.buildHandoffUrl(draft);
   draft.updatedAt = new Date().toISOString();
   persistState();
   broadcast('draft:updated', sanitizeDraftForClient(draft));
@@ -182,7 +218,7 @@ export function cancelDraft(draftId: string): MessageDraft {
   const s = getState();
   const draft = s.drafts.find((d) => d.id === draftId);
   if (!draft) throw new Error(`Draft not found: ${draftId}`);
-  if (draft.status !== 'pending_confirmation') {
+  if (draft.status !== 'pending_confirmation' && draft.status !== 'failed') {
     throw new Error(`Draft ${draftId} is already ${draft.status}.`);
   }
   draft.status = 'cancelled';
@@ -201,9 +237,6 @@ export function cancelDraft(draftId: string): MessageDraft {
   return draft;
 }
 
-/**
- * Only called from the explicit human-confirmation REST endpoint OR an MCP RPC call carrying the matching confirmToken.
- */
 export async function confirmAndSendDraft(
   draftId: string,
   options: { userConfirmedViaUi?: boolean; confirmToken?: string }
@@ -212,7 +245,7 @@ export async function confirmAndSendDraft(
   const draft = s.drafts.find((d) => d.id === draftId);
   if (!draft) throw new Error(`Draft not found: ${draftId}`);
 
-  if (draft.status !== 'pending_confirmation') {
+  if (draft.status !== 'pending_confirmation' && draft.status !== 'failed') {
     throw new Error(`Draft ${draftId} cannot be sent (status: ${draft.status}).`);
   }
 
@@ -236,24 +269,43 @@ export async function confirmAndSendDraft(
 
   try {
     const result = await adapter.deliver(draft);
-    draft.status = 'sent';
     draft.deliveryMode = result.mode;
-    draft.externalMessageId = result.externalId;
-    draft.sentAt = new Date().toISOString();
-    draft.updatedAt = draft.sentAt;
+    draft.handoffUrl = result.handoffUrl || draft.handoffUrl;
     draft.errorMessage = undefined;
-    persistState();
+    draft.updatedAt = new Date().toISOString();
 
-    addAudit({
-      pluginId: draft.pluginId,
-      method: 'tools/call',
-      toolName: `${draft.pluginId}_send_confirmed_draft`,
-      status: 'ok',
-      summary: `Confirmed & delivered (${result.mode}) to ${draft.recipientName} (${draft.recipientTarget}) [${result.externalId}].`,
-      metadata: { draftId: draft.id, externalId: result.externalId, mode: result.mode },
-    });
+    if (result.mode === 'live') {
+      draft.status = 'sent';
+      draft.externalMessageId = result.externalId;
+      draft.sentAt = draft.updatedAt;
+      persistState();
 
-    broadcast('draft:sent', sanitizeDraftForClient(draft));
+      addAudit({
+        pluginId: draft.pluginId,
+        method: 'tools/call',
+        toolName: `${draft.pluginId}_send_confirmed_draft`,
+        status: 'ok',
+        summary: `Sent LIVE to ${draft.recipientName} (${draft.recipientTarget}) [${result.externalId}].`,
+        metadata: { draftId: draft.id, externalId: result.externalId, mode: 'live' },
+      });
+
+      broadcast('draft:sent', sanitizeDraftForClient(draft));
+    } else {
+      draft.status = 'handed_off';
+      persistState();
+
+      addAudit({
+        pluginId: draft.pluginId,
+        method: 'tools/call',
+        toolName: `${draft.pluginId}_send_confirmed_draft`,
+        status: 'handoff',
+        summary: `No live API credentials configured — prepared direct ${adapter.name} handoff link for ${draft.recipientName} (${draft.recipientTarget}).`,
+        metadata: { draftId: draft.id, mode: 'handoff' },
+      });
+
+      broadcast('draft:updated', sanitizeDraftForClient(draft));
+    }
+
     return { draft, note: result.note };
   } catch (err) {
     draft.status = 'failed';
@@ -275,9 +327,6 @@ export async function confirmAndSendDraft(
   }
 }
 
-/**
- * Standard MCP JSON-RPC 2.0 handler so external MCP clients or tests can call QELVARA's plugins.
- */
 export async function handleMcpJsonRpc(body: {
   jsonrpc?: string;
   id?: string | number | null;
@@ -295,18 +344,14 @@ export async function handleMcpJsonRpc(body: {
         id,
         result: {
           protocolVersion: '2025-03-26',
-          serverInfo: { name: 'qelvara-mcp-host', version: '1.0.0' },
+          serverInfo: { name: 'qelvara-mcp-host', version: '2.0.0' },
           capabilities: { tools: { listChanged: true }, resources: { listChanged: false } },
         },
       };
     }
 
     if (method === 'tools/list') {
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: { tools: listTools(true) },
-      };
+      return { jsonrpc: '2.0', id, result: { tools: listTools(true) } };
     }
 
     if (method === 'resources/list') {
@@ -316,7 +361,7 @@ export async function handleMcpJsonRpc(body: {
         result: {
           resources: [
             { uri: 'qelvara://contacts', name: 'Contacts Directory', mimeType: 'application/json' },
-            { uri: 'qelvara://drafts', name: 'Pending & Sent Drafts', mimeType: 'application/json' },
+            { uri: 'qelvara://drafts', name: 'Pending & Dispatched Drafts', mimeType: 'application/json' },
           ],
         },
       };
@@ -331,7 +376,7 @@ export async function handleMcpJsonRpc(body: {
           pluginId: 'gmail',
           recipientName: String(args.recipientName || ''),
           recipientTarget: args.recipientEmail ? String(args.recipientEmail) : undefined,
-          subject: String(args.subject || 'Message from QELVARA'),
+          subject: String(args.subject || 'Message'),
           body: String(args.body || ''),
         });
         return {
@@ -383,28 +428,16 @@ export async function handleMcpJsonRpc(body: {
           jsonrpc: '2.0',
           id,
           result: {
-            content: [{ type: 'text', text: JSON.stringify({ status: 'sent', note, draft: sanitizeDraftForClient(draft) }, null, 2) }],
+            content: [{ type: 'text', text: JSON.stringify({ status: draft.status, mode: draft.deliveryMode, note, draft: sanitizeDraftForClient(draft) }, null, 2) }],
           },
         };
       }
 
-      return {
-        jsonrpc: '2.0',
-        id,
-        error: { code: -32601, message: `Unknown MCP tool: ${toolName}` },
-      };
+      return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown MCP tool: ${toolName}` } };
     }
 
-    return {
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32601, message: `Method not found: ${method}` },
-    };
+    return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } };
   } catch (err) {
-    return {
-      jsonrpc: '2.0',
-      id,
-      error: { code: -32000, message: err instanceof Error ? err.message : String(err) },
-    };
+    return { jsonrpc: '2.0', id, error: { code: -32000, message: err instanceof Error ? err.message : String(err) } };
   }
 }
