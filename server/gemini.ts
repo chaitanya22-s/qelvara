@@ -198,7 +198,8 @@ export async function runAssistantTurn(
         config: { systemInstruction, tools, temperature: 0.4 },
       });
 
-      const functionCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
+      const functionCalls: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> = [];
+      const modelParts: Array<Record<string, unknown>> = [];
       let roundText = '';
 
       for await (const chunk of stream) {
@@ -208,43 +209,58 @@ export async function runAssistantTurn(
           fullText += chunk.text;
           callbacks.onDelta(chunk.text);
         }
+        const candParts = chunk.candidates?.[0]?.content?.parts as Array<Record<string, unknown>> | undefined;
+        if (candParts && candParts.length > 0) {
+          for (const part of candParts) {
+            if (part.functionCall || (typeof part.thoughtSignature === 'string' && part.thoughtSignature.length > 0)) {
+              modelParts.push(part);
+            }
+          }
+        }
         if (chunk.functionCalls && chunk.functionCalls.length > 0) {
-          functionCalls.push(...(chunk.functionCalls as Array<{ name?: string; args?: Record<string, unknown> }>));
+          functionCalls.push(...(chunk.functionCalls as Array<{ id?: string; name?: string; args?: Record<string, unknown> }>));
         }
       }
 
       if (functionCalls.length === 0) break;
 
+      // Preserve exact model parts (including Gemini 3 thoughtSignature & functionCall.id)
       contents.push({
         role: 'model',
-        parts: functionCalls.map((fc) => ({ functionCall: fc })),
+        parts: modelParts.length > 0 ? modelParts : functionCalls.map((fc) => ({ functionCall: fc })),
       });
 
       const responseParts: Array<Record<string, unknown>> = [];
       for (const fc of functionCalls) {
         const name = fc.name || '';
+        const fcId = fc.id;
         const args = (fc.args || {}) as Record<string, unknown>;
         callbacks.onToolEvent({ name, status: 'running', summary: `Executing ${name}…` });
+
+        const wrapResp = (response: Record<string, unknown>) => ({
+          functionResponse: {
+            ...(fcId ? { id: fcId } : {}),
+            name,
+            response,
+          },
+        });
 
         try {
           if (name === 'lookup_helpdesk_policy') {
             const articles = searchKbArticles(getState().kb, String(args.query || prompt));
             callbacks.onToolEvent({ name, status: 'ok', summary: `Matched ${articles.length} policy article(s).` });
-            responseParts.push({
-              functionResponse: {
-                name,
-                response: {
-                  articles: articles.map((a) => ({
-                    category: a.category,
-                    topic: a.topic,
-                    title: a.title,
-                    summary: a.summary,
-                    steps: a.steps,
-                    sla: a.slaNote,
-                  })),
-                },
-              },
-            });
+            responseParts.push(
+              wrapResp({
+                articles: articles.map((a) => ({
+                  category: a.category,
+                  topic: a.topic,
+                  title: a.title,
+                  summary: a.summary,
+                  steps: a.steps,
+                  sla: a.slaNote,
+                })),
+              })
+            );
           } else if (name === 'create_support_ticket') {
             const ticket = callbacks.createTicket({
               title: String(args.title || 'Helpdesk request'),
@@ -261,7 +277,7 @@ export async function runAssistantTurn(
             });
             callbacks.onTicket(ticket);
             callbacks.onToolEvent({ name, status: 'ok', summary: `Created ${ticket.id} (${ticket.category} · ${ticket.priority}).` });
-            responseParts.push({ functionResponse: { name, response: { ticket } } });
+            responseParts.push(wrapResp({ ticket }));
           } else if (
             name === 'gmail_compose_draft' ||
             name === 'whatsapp_compose_draft' ||
@@ -281,24 +297,21 @@ export async function runAssistantTurn(
               status: 'awaiting_confirmation',
               summary: `Draft ${draft.id} prepared — awaiting user confirmation.`,
             });
-            responseParts.push({
-              functionResponse: {
-                name,
-                response: {
-                  status: 'pending_confirmation',
-                  deliveryMode: draft.deliveryMode,
-                  message: 'Draft card displayed to user. It has NOT been sent yet. Ask the user to review and confirm.',
-                  draft,
-                },
-              },
-            });
+            responseParts.push(
+              wrapResp({
+                status: 'pending_confirmation',
+                deliveryMode: draft.deliveryMode,
+                message: 'Draft card displayed to user. It has NOT been sent yet. Ask the user to review and confirm.',
+                draft,
+              })
+            );
           } else {
-            responseParts.push({ functionResponse: { name, response: { error: `Unknown tool: ${name}` } } });
+            responseParts.push(wrapResp({ error: `Unknown tool: ${name}` }));
           }
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err);
           callbacks.onToolEvent({ name, status: 'error', summary: errMsg });
-          responseParts.push({ functionResponse: { name, response: { error: errMsg } } });
+          responseParts.push(wrapResp({ error: errMsg }));
         }
       }
 
@@ -362,7 +375,9 @@ export function attachGeminiLiveProxy(
     const setupMessage = {
       setup: {
         model: `models/${cfg.geminiLiveModel}`,
-        responseModalities: ['AUDIO'],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+        },
         inputAudioTranscription: {},
         outputAudioTranscription: {},
         systemInstruction: {

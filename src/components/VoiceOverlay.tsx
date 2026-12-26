@@ -173,9 +173,9 @@ export function VoiceOverlay({
     return { ctx, source };
   };
 
-  const startBrowserVoice = async () => {
+  const startBrowserVoice = async (notice?: string) => {
     stopEverything();
-    setErrorMsg(null);
+    setErrorMsg(notice || null);
     setUserTranscript('');
     const rec = createBrowserSpeechRecognition();
     if (!rec) {
@@ -252,6 +252,10 @@ export function VoiceOverlay({
       mediaStreamRef.current = stream;
       const { ctx, source } = startVisualizer(stream);
 
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
       playerRef.current = new PcmAudioPlayer();
       const ws = new WebSocket(getWsUrl('/ws/live'));
       liveWsRef.current = ws;
@@ -281,6 +285,9 @@ export function VoiceOverlay({
             setStatus('listening');
           } else if (msg.type === 'live:turn_complete') {
             setStatus('listening');
+          } else if (msg.type === 'live:closed') {
+            liveReadyRef.current = false;
+            setStatus('idle');
           } else if (msg.type === 'live:error') {
             liveReadyRef.current = false;
             setErrorMsg(msg.message || 'Gemini Live connection failed.');
@@ -311,8 +318,10 @@ export function VoiceOverlay({
 
       ws.onerror = () => {
         liveReadyRef.current = false;
-        setErrorMsg('WebSocket /ws/live connection failed. Check Settings or switch to Browser WS.');
-        setStatus('error');
+        setEngine('browser');
+        setTimeout(() => {
+          startBrowserVoice('Switched to Browser WS fallback (real mic + live Gemini voice reply) because /ws/live failed to connect.');
+        }, 120);
       };
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Microphone permission denied.');

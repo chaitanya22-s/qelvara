@@ -30,9 +30,9 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<PublicConfig>({
     geminiConfigured: false,
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3-flash-preview',
     geminiLiveModel: 'gemini-3.8-live',
-    availableModels: [{ id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }],
+    availableModels: [{ id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' }],
     connectors: { gmail: 'handoff', whatsapp: 'handoff', instagram: 'handoff' },
   });
   const [conversations, setConversations] = useState<Conversation[]>([]);
