@@ -42,45 +42,42 @@ export function AnalysisCard({ analysis }: { analysis: ProblemAnalysis }) {
   };
 
   return (
-    <div className="animate-in-soft my-4 overflow-hidden rounded-2xl border border-[#6B587C] bg-[#362E3E]">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#6B587C]/50 bg-[#2C2830]/60 px-6 py-4">
+    <div className="cream-card animate-in-soft my-4 overflow-hidden rounded-3xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7DACB] bg-[#F5ECE0]/70 px-6 py-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#35251C]">
               <Sparkles className="h-3.5 w-3.5" />
-              Structured Problem Analysis
+              Problem Analysis
             </span>
-            <span className="rounded-md border border-[#6B587C]/70 bg-[#362E3E] px-2.5 py-0.5 text-[10.5px] font-medium text-[#C8C0D0]">
+            <span className="rounded-full bg-[#FFFBF2] px-2.5 py-0.5 text-[10.5px] font-medium text-[#665043] border border-[#E7DACB]">
               {analysis.domain}
             </span>
-            <span className="rounded-md border border-[#6B587C] bg-[#2C2830] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#F7F5F9]">
+            <span className="rounded-full bg-[#35251C] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#FFFBF2]">
               {analysis.difficulty}
             </span>
           </div>
-          <h4 className="mt-2 font-display text-lg font-semibold text-[#F7F5F9]">{analysis.title}</h4>
+          <h4 className="mt-1.5 font-display text-lg font-semibold text-[#35251C]">{analysis.title}</h4>
         </div>
         <button
           onClick={copySummary}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[#6B587C] bg-[#2C2830] px-3.5 py-2 text-xs font-medium text-[#F7F5F9] transition hover:border-[#F3BF4C] hover:text-[#F3BF4C]"
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#E7DACB] bg-[#FFFBF2] px-3.5 py-1.5 text-xs font-medium text-[#35251C] transition hover:border-[#B59F8E]"
         >
-          {copied ? <Check className="h-3.5 w-3.5 text-[#F3BF4C]" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
           {copied ? 'Copied' : 'Copy Plan'}
         </button>
       </div>
 
       <div className="space-y-5 p-6">
-        <div className="rounded-xl border border-[#6B587C]/55 bg-[#2C2830] p-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C8C0D0]">
+        <div className="rounded-2xl border border-[#E7DACB] bg-[#FFF6E8] p-4">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#665043]">
             Understanding the Problem
           </p>
-          <p className="mt-2 text-sm leading-relaxed text-[#F7F5F9]">{analysis.understanding}</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#35251C]">{analysis.understanding}</p>
           {analysis.constraints.length > 0 && (
-            <div className="mt-3.5 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-1.5">
               {analysis.constraints.map((c, idx) => (
-                <span
-                  key={idx}
-                  className="rounded-lg border border-[#6B587C]/55 bg-[#362E3E] px-3 py-1 text-[11px] text-[#C8C0D0]"
-                >
+                <span key={idx} className="rounded-full border border-[#E7DACB] bg-[#FFFBF2] px-3 py-1 text-[11px] text-[#665043]">
                   {c}
                 </span>
               ))}
@@ -89,44 +86,37 @@ export function AnalysisCard({ analysis }: { analysis: ProblemAnalysis }) {
         </div>
 
         <div className="space-y-2.5">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#665043]">
             Step-by-Step Solution ({analysis.steps.length} steps)
           </p>
           {analysis.steps.map((step) => {
             const open = expandedSteps.has(step.stepNumber);
             return (
-              <div
-                key={step.stepNumber}
-                className="overflow-hidden rounded-xl border border-[#6B587C]/60 bg-[#2C2830]/75 transition hover:border-[#F3BF4C]/70"
-              >
+              <div key={step.stepNumber} className="overflow-hidden rounded-2xl border border-[#E7DACB] bg-[#FFF6E8]/60">
                 <button
                   onClick={() => toggleStep(step.stepNumber)}
                   className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F3BF4C] font-mono text-xs font-bold text-[#231F27]">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#35251C] font-mono text-xs font-semibold text-[#FFFBF2]">
                       {step.stepNumber}
                     </span>
-                    <span className="truncate font-medium text-sm text-[#F7F5F9]">{step.title}</span>
+                    <span className="truncate font-semibold text-sm text-[#35251C]">{step.title}</span>
                   </div>
-                  {open ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-[#C8C0D0]" />
-                  ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-[#C8C0D0]" />
-                  )}
+                  {open ? <ChevronDown className="h-4 w-4 text-[#665043]" /> : <ChevronRight className="h-4 w-4 text-[#665043]" />}
                 </button>
                 {open && (
-                  <div className="space-y-3 border-t border-[#6B587C]/40 px-4 py-4 text-sm text-[#F7F5F9]/95">
+                  <div className="space-y-3 border-t border-[#E7DACB] bg-[#FFFBF2] px-4 py-4 text-sm text-[#35251C]">
                     <p className="leading-relaxed">{step.explanation}</p>
                     {step.snippet && (
-                      <pre className="overflow-x-auto rounded-lg border border-[#6B587C]/55 bg-[#231F27] p-3.5 font-mono text-xs leading-relaxed text-[#F7F5F9]">
+                      <pre className="overflow-x-auto rounded-xl bg-[#35251C] p-3.5 font-mono text-xs leading-relaxed text-[#FFFBF2]">
                         <code>{step.snippet}</code>
                       </pre>
                     )}
-                    <div className="flex items-start gap-2.5 rounded-lg border border-[#F3BF4C]/40 bg-[#F3BF4C]/10 px-3.5 py-2.5 text-xs text-[#F7F5F9]">
-                      <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F3BF4C]" />
+                    <div className="flex items-start gap-2 rounded-xl bg-[#F5ECE0] px-3.5 py-2.5 text-xs text-[#35251C]">
+                      <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#35251C]" />
                       <span>
-                        <strong className="font-semibold text-[#F3BF4C]">Takeaway:</strong> {step.keyTakeaway}
+                        <strong className="font-semibold">Takeaway:</strong> {step.keyTakeaway}
                       </span>
                     </div>
                   </div>
@@ -138,25 +128,25 @@ export function AnalysisCard({ analysis }: { analysis: ProblemAnalysis }) {
 
         {analysis.alternatives.length > 0 && (
           <div>
-            <p className="mb-2.5 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#C8C0D0]">
-              <Scale className="h-3.5 w-3.5 text-[#F3BF4C]" />
+            <p className="mb-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[#665043]">
+              <Scale className="h-3.5 w-3.5 text-[#35251C]" />
               Approaches &amp; Trade-Offs
             </p>
-            <div className="overflow-x-auto rounded-xl border border-[#6B587C]/60">
+            <div className="overflow-x-auto rounded-2xl border border-[#E7DACB]">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#231F27] text-[#C8C0D0]">
+                <thead className="bg-[#F5ECE0] text-[#35251C]">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Approach</th>
-                    <th className="px-4 py-2.5 font-semibold text-[#F3BF4C]">Pros</th>
-                    <th className="px-4 py-2.5 font-semibold text-[#C8C0D0]">Cons</th>
+                    <th className="px-4 py-2.5 font-semibold">Pros</th>
+                    <th className="px-4 py-2.5 font-semibold text-[#665043]">Cons</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#6B587C]/35 bg-[#2C2830]">
+                <tbody className="divide-y divide-[#E7DACB] bg-[#FFFBF2]">
                   {analysis.alternatives.map((alt, idx) => (
                     <tr key={idx}>
-                      <td className="px-4 py-3 font-medium text-[#F7F5F9]">{alt.approach}</td>
-                      <td className="px-4 py-3 text-[#F7F5F9]/90">{alt.pros}</td>
-                      <td className="px-4 py-3 text-[#C8C0D0]">{alt.cons}</td>
+                      <td className="px-4 py-3 font-semibold text-[#35251C]">{alt.approach}</td>
+                      <td className="px-4 py-3 text-[#35251C]">{alt.pros}</td>
+                      <td className="px-4 py-3 text-[#665043]">{alt.cons}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -166,22 +156,20 @@ export function AnalysisCard({ analysis }: { analysis: ProblemAnalysis }) {
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-[#6B587C]/55 bg-[#2C2830] p-4">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Complexity &amp; Risks
+          <div className="rounded-2xl border border-[#E7DACB] bg-[#FFF6E8] p-4">
+            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[#35251C]">
+              <ShieldAlert className="h-3.5 w-3.5" /> Complexity &amp; Risks
             </p>
-            <p className="mt-2 text-xs leading-relaxed text-[#C8C0D0]">{analysis.complexityOrRisks}</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#665043]">{analysis.complexityOrRisks}</p>
           </div>
-          <div className="rounded-xl border border-[#6B587C]/55 bg-[#2C2830] p-4">
-            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Verification Checklist
+          <div className="rounded-2xl border border-[#E7DACB] bg-[#FFF6E8] p-4">
+            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[#35251C]">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Verification
             </p>
-            <ul className="mt-2 space-y-1.5 text-xs text-[#C8C0D0]">
+            <ul className="mt-1.5 space-y-1.5 text-xs text-[#665043]">
               {analysis.verificationChecklist.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2">
-                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F3BF4C]" />
+                  <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#35251C]" />
                   <span>{item}</span>
                 </li>
               ))}
@@ -189,9 +177,9 @@ export function AnalysisCard({ analysis }: { analysis: ProblemAnalysis }) {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#F3BF4C] bg-[#2C2830] px-5 py-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F3BF4C]">Final Answer</p>
-          <p className="mt-1.5 text-sm font-medium leading-relaxed text-[#F7F5F9]">{analysis.finalAnswer}</p>
+        <div className="rounded-2xl bg-[#35251C] px-5 py-4 text-[#FFFBF2]">
+          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#FFF6E8]/75">Final Answer</p>
+          <p className="mt-1 text-sm font-medium leading-relaxed">{analysis.finalAnswer}</p>
         </div>
       </div>
     </div>

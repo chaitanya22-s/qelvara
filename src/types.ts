@@ -1,5 +1,5 @@
 export type AssistantMode = 'chat' | 'helpdesk' | 'analysis' | 'mcp';
-export type ActiveView = 'chat' | 'helpdesk' | 'analysis' | 'mcp';
+export type ActiveView = 'chat' | 'voice' | 'tickets' | 'compose' | 'history' | 'settings';
 export type PluginId = 'gmail' | 'whatsapp' | 'instagram';
 export type TicketCategory = 'HR' | 'IT';
 export type TicketPriority = 'low' | 'medium' | 'high' | 'urgent';

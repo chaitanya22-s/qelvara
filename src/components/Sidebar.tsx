@@ -1,29 +1,27 @@
 import {
-  Blocks,
-  BrainCircuit,
-  Headphones,
+  AudioLines,
+  History,
+  Mail,
   MessageSquare,
   Plus,
-  Sparkles,
-  Trash2,
+  Settings,
+  Ticket,
   X,
 } from 'lucide-react';
-import { ActiveView, Conversation, McpPluginManifest } from '../types';
-import { BrandLogo } from './BrandLogo';
+import { ActiveView, PublicConfig } from '../types';
+import { BrandLogo, BrandMark } from './BrandLogo';
 
 interface SidebarProps {
   open: boolean;
   onCloseMobile: () => void;
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
-  conversations: Conversation[];
-  activeConversationId: string;
-  onSelectConversation: (id: string) => void;
-  onNewConversation: () => void;
-  onDeleteConversation: (id: string) => void;
+  onNewChat: () => void;
+  onOpenSettings: () => void;
   openTicketsCount: number;
   pendingDraftsCount: number;
-  plugins: McpPluginManifest[];
+  wsConnected: boolean;
+  config: PublicConfig;
 }
 
 export function Sidebar({
@@ -31,177 +29,133 @@ export function Sidebar({
   onCloseMobile,
   activeView,
   onSelectView,
-  conversations,
-  activeConversationId,
-  onSelectConversation,
-  onNewConversation,
-  onDeleteConversation,
+  onNewChat,
+  onOpenSettings,
   openTicketsCount,
   pendingDraftsCount,
-  plugins,
+  wsConnected,
+  config,
 }: SidebarProps) {
-  const navItems: {
+  const menuItems: {
     id: ActiveView;
     label: string;
-    subtitle: string;
     icon: typeof MessageSquare;
     badge?: number;
   }[] = [
-    { id: 'chat', label: 'QELVARA Chat', subtitle: 'Streaming & voice', icon: Sparkles },
-    {
-      id: 'helpdesk',
-      label: 'HR / IT Helpdesk',
-      subtitle: 'Tickets & policies',
-      icon: Headphones,
-      badge: openTicketsCount,
-    },
-    { id: 'analysis', label: 'Problem Analysis', subtitle: 'Step-by-step solver', icon: BrainCircuit },
-    {
-      id: 'mcp',
-      label: 'MCP Plugin Hub',
-      subtitle: 'Gmail · WhatsApp · IG',
-      icon: Blocks,
-      badge: pendingDraftsCount,
-    },
+    { id: 'chat', label: 'Chat', icon: MessageSquare },
+    { id: 'voice', label: 'Voice', icon: AudioLines },
+    { id: 'tickets', label: 'Tickets', icon: Ticket, badge: openTicketsCount },
+    { id: 'compose', label: 'Compose', icon: Mail, badge: pendingDraftsCount },
+    { id: 'history', label: 'History', icon: History },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
+
+  const handleNav = (id: ActiveView) => {
+    if (id === 'settings') {
+      onOpenSettings();
+    } else {
+      onSelectView(id);
+    }
+    onCloseMobile();
+  };
 
   return (
     <>
       {open && (
         <div
-          className="fixed inset-0 z-30 bg-[#231F27]/75 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-30 bg-[#35251C]/35 backdrop-blur-xs lg:hidden"
           onClick={onCloseMobile}
         />
       )}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[284px] shrink-0 flex-col border-r border-[#6B587C]/55 bg-[#362E3E] transition-transform duration-200 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[256px] shrink-0 flex-col justify-between border-r border-[#A68F7D] bg-[#B59F8E] px-4 py-6 transition-transform duration-200 lg:static lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex items-center justify-between border-b border-[#6B587C]/45 px-5 py-5">
-          <BrandLogo />
-          <button
-            onClick={onCloseMobile}
-            className="rounded-lg p-1.5 text-[#C8C0D0] hover:bg-[#6B587C]/35 lg:hidden"
-            aria-label="Close sidebar"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <div>
+          {/* Logo */}
+          <div className="flex items-center justify-between px-2 pb-6">
+            <BrandLogo />
+            <button
+              onClick={onCloseMobile}
+              className="rounded-xl p-1.5 text-[#35251C] hover:bg-[#FFFBF2]/30 lg:hidden"
+              aria-label="Close sidebar"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-        <div className="px-4 pt-5 pb-3">
+          {/* Primary Espresso CTA */}
           <button
             onClick={() => {
-              onNewConversation();
+              onNewChat();
               onCloseMobile();
             }}
-            className="gold-btn flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold tracking-wide"
+            className="espresso-btn flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold"
           >
             <Plus className="h-4 w-4" />
-            New Conversation
+            New Chat
           </button>
-        </div>
 
-        <nav className="space-y-1.5 px-4 py-3">
-          <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8C0D0]/75">
-            Workspace
-          </p>
-          {navItems.map((item) => {
-            const active = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  onSelectView(item.id);
-                  onCloseMobile();
-                }}
-                className={`flex w-full items-center justify-between gap-2.5 rounded-xl border px-3.5 py-3 text-left transition ${
-                  active
-                    ? 'border-[#F3BF4C] bg-[#F3BF4C]/14 text-[#F7F5F9]'
-                    : 'border-transparent text-[#C8C0D0] hover:border-[#6B587C]/60 hover:bg-[#6B587C]/25 hover:text-[#F7F5F9]'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <item.icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#F3BF4C]' : 'text-[#C8C0D0]/80'}`} />
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-semibold">{item.label}</div>
-                    <div className="truncate text-[11px] text-[#C8C0D0]/75">{item.subtitle}</div>
-                  </div>
-                </div>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="shrink-0 rounded-full bg-[#F3BF4C] px-2 py-0.5 font-mono text-[10px] font-bold text-[#231F27]">
-                    {item.badge}
+          {/* Menu */}
+          <nav className="mt-6 space-y-1.5">
+            {menuItems.map((item) => {
+              const active = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleNav(item.id)}
+                  className={`flex w-full items-center justify-between rounded-2xl px-4 py-3 text-sm transition ${
+                    active
+                      ? 'bg-[#FFFBF2] font-semibold text-[#35251C] shadow-[0_8px_20px_-10px_rgba(53,37,28,0.28)]'
+                      : 'font-medium text-[#35251C]/90 hover:bg-[#FFFBF2]/30 hover:text-[#35251C]'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <item.icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                    {item.label}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="mt-2 flex min-h-0 flex-1 flex-col border-t border-[#6B587C]/45 px-4 pt-4">
-          <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#C8C0D0]/75">
-            Recent Threads
-          </p>
-          <div className="flex-1 space-y-1 overflow-y-auto pr-1">
-            {conversations.length === 0 ? (
-              <p className="px-2 py-3 text-xs text-[#C8C0D0]/70">No threads yet.</p>
-            ) : (
-              conversations.map((conv) => {
-                const isSelected = conv.id === activeConversationId && (activeView === 'chat' || activeView === 'analysis');
-                return (
-                  <div
-                    key={conv.id}
-                    className={`group flex items-center justify-between gap-1 rounded-xl px-3 py-2.5 text-xs transition ${
-                      isSelected
-                        ? 'bg-[#2C2830] text-[#F7F5F9] border border-[#6B587C]/70'
-                        : 'text-[#C8C0D0] border border-transparent hover:bg-[#6B587C]/25 hover:text-[#F7F5F9]'
-                    }`}
-                  >
-                    <button
-                      onClick={() => {
-                        onSelectConversation(conv.id);
-                        onCloseMobile();
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                    >
-                      <MessageSquare className={`h-3.5 w-3.5 shrink-0 ${isSelected ? 'text-[#F3BF4C]' : 'opacity-65'}`} />
-                      <span className="truncate">{conv.title}</span>
-                    </button>
-                    {conversations.length > 1 && (
-                      <button
-                        onClick={() => onDeleteConversation(conv.id)}
-                        className="rounded p-1 text-[#C8C0D0]/70 opacity-0 transition hover:bg-[#6B587C]/45 hover:text-[#F3BF4C] group-hover:opacity-100"
-                        aria-label="Delete thread"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#35251C] px-1.5 font-mono text-[10px] font-semibold text-[#FFFBF2]">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <div className="border-t border-[#6B587C]/45 bg-[#2C2830]/60 p-4">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#C8C0D0]/75">
-            MCP Connectors
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {plugins.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => {
-                  onSelectView('mcp');
-                  onCloseMobile();
-                }}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#6B587C]/55 bg-[#362E3E] py-1.5 text-[10.5px] font-medium text-[#F7F5F9] transition hover:border-[#F3BF4C]"
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${p.enabled ? 'bg-[#F3BF4C]' : 'bg-[#6B587C]'}`} />
-                {p.id === 'instagram' ? 'IG' : p.id === 'whatsapp' ? 'WA' : 'Mail'}
-              </button>
-            ))}
+        {/* Real Live Status Card (no fake usage numbers) */}
+        <div className="space-y-3 pt-4">
+          <div className="rounded-2xl border border-[#FFFBF2]/30 bg-[#FFFBF2]/18 p-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#35251C]">
+              <span className={`h-2 w-2 rounded-full ${wsConnected && config.geminiConfigured ? 'bg-[#35251C]' : 'bg-[#FFFBF2]'}`} />
+              <span>{config.geminiConfigured ? 'Gemini Connected' : 'Gemini Key Needed'}</span>
+            </div>
+            <p className="mt-1 truncate font-mono text-[11px] text-[#35251C]/80">
+              {config.geminiConfigured ? config.geminiModel : 'Open Settings to connect'}
+            </p>
+            <button
+              onClick={onOpenSettings}
+              className="mt-2.5 text-[11px] font-semibold text-[#35251C] underline-offset-4 hover:underline"
+            >
+              Manage engine →
+            </button>
           </div>
+
+          <button
+            onClick={onOpenSettings}
+            className="flex w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition hover:bg-[#FFFBF2]/25"
+          >
+            <BrandMark className="h-9 w-9 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-semibold text-[#35251C]">Workspace</div>
+              <div className="truncate text-[11px] text-[#35251C]/75">
+                {wsConnected ? 'Real-time sync active' : 'Reconnecting…'}
+              </div>
+            </div>
+          </button>
         </div>
       </aside>
     </>

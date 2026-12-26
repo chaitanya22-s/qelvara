@@ -1,4 +1,30 @@
-export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
+export function BrandMark({
+  className = 'h-9 w-9',
+  variant = 'espresso',
+}: {
+  className?: string;
+  variant?: 'espresso' | 'outline';
+}) {
+  if (variant === 'outline') {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 48 48"
+        fill="none"
+        className={className}
+        aria-hidden="true"
+      >
+        <path
+          d="M24 4L28.5 19.5L44 24L28.5 28.5L24 44L19.5 28.5L4 24L19.5 19.5L24 4Z"
+          stroke="#35251C"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        <circle cx="24" cy="24" r="3.2" fill="#35251C" />
+      </svg>
+    );
+  }
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -7,10 +33,12 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
       className={className}
       aria-hidden="true"
     >
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="#231F27" stroke="#6B587C" strokeWidth="2.4" />
-      <circle cx="32" cy="30" r="14.5" stroke="#6B587C" strokeWidth="2.2" />
-      <path d="M40 39L48.5 47.5" stroke="#F3BF4C" strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M32 17.5L35.1 26.9L44.5 30L35.1 33.1L32 42.5L28.9 33.1L19.5 30L28.9 26.9L32 17.5Z" fill="#F3BF4C" />
+      <circle cx="32" cy="32" r="30" fill="#35251C" />
+      <path
+        d="M32 13L36.2 27.8L51 32L36.2 36.2L32 51L27.8 36.2L13 32L27.8 27.8L32 13Z"
+        fill="#FFFBF2"
+      />
+      <circle cx="32" cy="32" r="3.6" fill="#B59F8E" />
     </svg>
   );
 }
@@ -18,14 +46,14 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-3 select-none">
-      <BrandMark className={compact ? 'h-8 w-8' : 'h-10 w-10'} />
-      <div className="min-w-0">
-        <span className="font-display text-lg font-bold tracking-[0.14em] text-[#F7F5F9]">
+      <BrandMark variant="outline" className={compact ? 'h-8 w-8' : 'h-10 w-10'} />
+      <div className="min-w-0 leading-tight">
+        <div className="font-display text-2xl font-semibold tracking-[0.06em] text-[#35251C]">
           QELVARA
-        </span>
+        </div>
         {!compact && (
-          <p className="truncate text-[10.5px] font-medium tracking-wide text-[#C8C0D0]">
-            Ask a question, get an answer like a boon.
+          <p className="mt-0.5 text-[10px] font-medium uppercase tracking-[0.26em] text-[#35251C]/75">
+            AI Assistant
           </p>
         )}
       </div>

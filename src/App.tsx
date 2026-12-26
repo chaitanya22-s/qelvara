@@ -3,11 +3,13 @@ import { Loader2 } from 'lucide-react';
 import { api, getWsUrl } from './api';
 import { ChatView } from './components/ChatView';
 import { HelpdeskDashboard } from './components/HelpdeskDashboard';
+import { HistoryView } from './components/HistoryView';
+import { HomeOverview } from './components/HomeOverview';
 import { McpHubView } from './components/McpHubView';
 import { SettingsModal } from './components/SettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
-import { VoiceOverlay } from './components/VoiceOverlay';
+import { VoiceView } from './components/VoiceOverlay';
 import {
   ActiveView,
   AssistantMode,
@@ -19,7 +21,6 @@ import {
   McpAuditEntry,
   McpPluginManifest,
   MessageDraft,
-  PluginId,
   PublicConfig,
   TicketCategory,
   TicketPriority,
@@ -39,6 +40,9 @@ export function App() {
   const [activeConvId, setActiveConvId] = useState<string>('');
   const [activeView, setActiveView] = useState<ActiveView>('chat');
   const [chatMode, setChatMode] = useState<AssistantMode>('chat');
+  const [showThread, setShowThread] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
   const [tickets, setTickets] = useState<HelpdeskTicket[]>([]);
   const [flashedTicketIds, setFlashedTicketIds] = useState<Set<string>>(new Set());
   const [kb, setKb] = useState<KbArticle[]>([]);
@@ -50,17 +54,16 @@ export function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [activeStreamId, setActiveStreamId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'amber' | 'success' | 'error' } | null>(null);
+  const [toast, setToast] = useState<{ text: string; strong?: boolean } | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const activeStreamRef = useRef<string | null>(null);
   activeStreamRef.current = activeStreamId;
 
-  const showToast = useCallback((text: string, tone: 'info' | 'amber' | 'success' | 'error' = 'info') => {
-    setToast({ text, tone });
-    setTimeout(() => setToast((curr) => (curr?.text === text ? null : curr)), 3800);
+  const showToast = useCallback((text: string, strong = false) => {
+    setToast({ text, strong });
+    setTimeout(() => setToast((curr) => (curr?.text === text ? null : curr)), 3600);
   }, []);
 
   const flashTicket = useCallback((id: string) => {
@@ -88,7 +91,7 @@ export function App() {
         setContacts(data.contacts);
         setAuditLog(data.auditLog);
       })
-      .catch((err) => showToast(`Failed to connect server: ${err.message}`, 'error'))
+      .catch((err) => showToast(`Connection error: ${err.message}`, true))
       .finally(() => setLoading(false));
   }, [showToast]);
 
@@ -129,7 +132,7 @@ export function App() {
           const ticket = payload as unknown as HelpdeskTicket;
           setTickets((prev) => (prev.some((t) => t.id === ticket.id) ? prev : [ticket, ...prev]));
           flashTicket(ticket.id);
-          showToast(`Ticket ${ticket.id} created (${ticket.category} · ${ticket.priority})`, 'info');
+          showToast(`Ticket ${ticket.id} created (${ticket.category} · ${ticket.priority})`);
         } else if (type === 'ticket:updated') {
           const ticket = payload as unknown as HelpdeskTicket;
           setTickets((prev) => prev.map((t) => (t.id === ticket.id ? ticket : t)));
@@ -142,13 +145,11 @@ export function App() {
         } else if (type === 'draft:created') {
           const draft = payload as unknown as MessageDraft;
           setDrafts((prev) => (prev.some((d) => d.id === draft.id) ? prev : [draft, ...prev]));
-          showToast(`${draft.pluginId.toUpperCase()} draft ready — awaiting confirmation`, 'amber');
+          showToast(`${draft.pluginId} draft ready for confirmation`, true);
         } else if (type === 'draft:updated' || type === 'draft:sent' || type === 'draft:cancelled') {
           const draft = payload as unknown as MessageDraft;
           setDrafts((prev) => prev.map((d) => (d.id === draft.id ? draft : d)));
-          if (type === 'draft:sent') {
-            showToast(`Sent LIVE via ${draft.pluginId.toUpperCase()}`, 'success');
-          }
+          if (type === 'draft:sent') showToast(`Sent live via ${draft.pluginId}`);
         } else if (type === 'mcp:plugin_toggled') {
           const updated = payload as unknown as McpPluginManifest;
           setPlugins((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -294,12 +295,17 @@ export function App() {
   }, [flashTicket, showToast]);
 
   const sendPrompt = useCallback(
-    (prompt: string, opts?: { viaVoice?: boolean; forceMode?: AssistantMode }) => {
+    (prompt: string, opts?: { viaVoice?: boolean; forceMode?: AssistantMode; openChat?: boolean }) => {
       if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        showToast('WebSocket reconnecting… please retry in a moment.', 'error');
+        showToast('WebSocket reconnecting… please retry.', true);
         return;
       }
       const modeToUse = opts?.forceMode || chatMode;
+      if (opts?.forceMode) setChatMode(opts.forceMode);
+      if (opts?.openChat) {
+        setActiveView('chat');
+        setShowThread(true);
+      }
       wsRef.current.send(
         JSON.stringify({
           type: 'chat:send',
@@ -320,20 +326,16 @@ export function App() {
     setActiveStreamId(null);
   };
 
-  const handleSelectView = (view: ActiveView) => {
-    setActiveView(view);
-    if (view === 'analysis') setChatMode('analysis');
-    else if (view === 'chat' && chatMode === 'analysis') setChatMode('chat');
-  };
-
-  const handleNewConversation = async () => {
+  const handleNewChat = async () => {
     try {
-      const conv = await api.createConversation(chatMode === 'analysis' ? 'analysis' : 'chat', 'New Conversation');
+      const conv = await api.createConversation('chat', 'New Conversation');
       setConversations((prev) => (prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev]));
       setActiveConvId(conv.id);
+      setChatMode('chat');
+      setShowThread(false);
       setActiveView('chat');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
+      showToast(err instanceof Error ? err.message : String(err), true);
     }
   };
 
@@ -342,11 +344,14 @@ export function App() {
       await api.deleteConversation(id);
       setConversations((prev) => {
         const next = prev.filter((c) => c.id !== id);
-        if (activeConvId === id) setActiveConvId(next[0]?.id || '');
+        if (activeConvId === id) {
+          setActiveConvId(next[0]?.id || '');
+          setShowThread(false);
+        }
         return next;
       });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err), 'error');
+      showToast(err instanceof Error ? err.message : String(err), true);
     }
   };
 
@@ -355,85 +360,113 @@ export function App() {
     .reverse()
     .find((m) => m.role === 'assistant');
 
-  const openTicketsCount = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress').length;
-  const pendingDraftsCount = drafts.filter((d) => d.status === 'pending_confirmation' || d.status === 'failed').length;
+  const openTickets = tickets.filter((t) => t.status === 'open' || t.status === 'in_progress');
+  const urgentTickets = openTickets.filter((t) => t.priority === 'urgent');
+  const pendingDrafts = drafts.filter((d) => d.status === 'pending_confirmation' || d.status === 'failed');
 
   if (loading) {
     return (
-      <div className="qelvara-bg flex h-full items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-[#C8C0D0]">
-          <Loader2 className="h-7 w-7 animate-spin text-[#F3BF4C]" />
-          <p className="font-display text-sm tracking-[0.2em] text-[#F7F5F9]">CONNECTING QELVARA</p>
+      <div className="qelvara-canvas flex h-full items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-[#35251C]">
+          <Loader2 className="h-7 w-7 animate-spin" />
+          <p className="font-display text-lg tracking-wide">Loading QELVARA…</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="qelvara-bg flex h-full overflow-hidden text-[#F7F5F9]">
+    <div className="qelvara-canvas flex h-full overflow-hidden text-[#35251C]">
       <Sidebar
         open={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
         activeView={activeView}
-        onSelectView={handleSelectView}
-        conversations={conversations}
-        activeConversationId={activeConversation?.id || ''}
-        onSelectConversation={(id) => {
-          setActiveConvId(id);
-          setActiveView('chat');
+        onSelectView={(v) => {
+          setActiveView(v);
+          if (v === 'chat') setShowThread(false);
         }}
-        onNewConversation={handleNewConversation}
-        onDeleteConversation={handleDeleteConversation}
-        openTicketsCount={openTicketsCount}
-        pendingDraftsCount={pendingDraftsCount}
-        plugins={plugins}
+        onNewChat={handleNewChat}
+        onOpenSettings={() => setSettingsOpen(true)}
+        openTicketsCount={openTickets.length}
+        pendingDraftsCount={pendingDrafts.length}
+        wsConnected={wsConnected}
+        config={config}
       />
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar
-          activeView={activeView}
-          wsConnected={wsConnected}
-          config={config}
-          pendingDraftsCount={pendingDraftsCount}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
           onOpenSidebar={() => setSidebarOpen(true)}
-          onOpenVoice={() => setVoiceOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
-          onJumpToMcp={() => setActiveView('mcp')}
+          onJumpToTickets={() => setActiveView('tickets')}
+          onJumpToCompose={() => setActiveView('compose')}
+          urgentTickets={urgentTickets}
+          pendingDrafts={pendingDrafts}
         />
 
         <div className="min-h-0 flex-1 overflow-hidden">
-          {(activeView === 'chat' || activeView === 'analysis') && (
-            <ChatView
-              mode={activeView === 'analysis' ? 'analysis' : chatMode}
+          {activeView === 'chat' && !showThread && (
+            <HomeOverview
               config={config}
-              onChangeMode={(m) => {
-                setChatMode(m);
-                if (m === 'analysis') setActiveView('analysis');
-                else setActiveView('chat');
+              conversations={conversations}
+              tickets={tickets}
+              drafts={drafts}
+              auditLog={auditLog}
+              searchQuery={searchQuery}
+              onSendPrompt={(prompt, forceMode) => sendPrompt(prompt, { forceMode, openChat: true })}
+              onOpenVoice={() => setActiveView('voice')}
+              onOpenTickets={() => setActiveView('tickets')}
+              onOpenCompose={() => setActiveView('compose')}
+              onOpenHistory={() => setActiveView('history')}
+              onOpenConversation={(id) => {
+                setActiveConvId(id);
+                setShowThread(true);
               }}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          )}
+
+          {activeView === 'chat' && showThread && (
+            <ChatView
+              mode={chatMode}
+              config={config}
               messages={activeConversation?.messages || []}
               drafts={drafts}
               tickets={tickets}
               isStreaming={activeStreamId !== null}
+              onChangeMode={setChatMode}
               onSend={(p, forceMode) => sendPrompt(p, { forceMode })}
               onStop={stopStream}
-              onOpenVoice={() => setVoiceOpen(true)}
+              onBackHome={() => setShowThread(false)}
+              onOpenVoice={() => setActiveView('voice')}
               onOpenSettings={() => setSettingsOpen(true)}
-              onOpenHelpdesk={() => setActiveView('helpdesk')}
+              onOpenTickets={() => setActiveView('tickets')}
               onUpdateDraft={async (id, updates) => {
                 await api.updateDraft(id, updates);
               }}
-              onConfirmDraft={async (id) => {
-                const res = await api.confirmDraft(id);
-                return res;
-              }}
+              onConfirmDraft={async (id) => api.confirmDraft(id)}
               onCancelDraft={async (id) => {
                 await api.cancelDraft(id);
               }}
             />
           )}
 
-          {activeView === 'helpdesk' && (
+          {activeView === 'voice' && (
+            <VoiceView
+              active={activeView === 'voice'}
+              config={config}
+              latestAssistantReply={
+                lastAssistantMsg
+                  ? { id: lastAssistantMsg.id, text: lastAssistantMsg.content, streaming: lastAssistantMsg.streaming }
+                  : null
+              }
+              onSendVoicePrompt={(text) => sendPrompt(text, { viaVoice: true })}
+              onOpenHistory={() => setActiveView('history')}
+            />
+          )}
+
+          {activeView === 'tickets' && (
             <HelpdeskDashboard
               tickets={tickets}
               kb={kb}
@@ -451,14 +484,14 @@ export function App() {
                 try {
                   await api.updateTicket(id, updates);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err), 'error');
+                  showToast(err instanceof Error ? err.message : String(err), true);
                 }
               }}
               onDeleteTicket={async (id) => {
                 try {
                   await api.deleteTicket(id);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err), 'error');
+                  showToast(err instanceof Error ? err.message : String(err), true);
                 }
               }}
               onCreateKbArticle={async (payload) => {
@@ -468,18 +501,14 @@ export function App() {
                 try {
                   await api.deleteKbArticle(id);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err), 'error');
+                  showToast(err instanceof Error ? err.message : String(err), true);
                 }
               }}
-              onAskHelpdesk={(q) => {
-                setChatMode('helpdesk');
-                setActiveView('chat');
-                setTimeout(() => sendPrompt(q, { forceMode: 'helpdesk' }), 60);
-              }}
+              onAskHelpdesk={(q) => sendPrompt(q, { forceMode: 'helpdesk', openChat: true })}
             />
           )}
 
-          {activeView === 'mcp' && (
+          {activeView === 'compose' && (
             <McpHubView
               plugins={plugins}
               config={config}
@@ -490,7 +519,7 @@ export function App() {
                 try {
                   await api.togglePlugin(id, enabled);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err), 'error');
+                  showToast(err instanceof Error ? err.message : String(err), true);
                 }
               }}
               onConfigurePlugin={async (id, creds) => {
@@ -504,10 +533,7 @@ export function App() {
               onUpdateDraft={async (id, updates) => {
                 await api.updateDraft(id, updates);
               }}
-              onConfirmDraft={async (id) => {
-                const res = await api.confirmDraft(id);
-                return res;
-              }}
+              onConfirmDraft={async (id) => api.confirmDraft(id)}
               onCancelDraft={async (id) => {
                 await api.cancelDraft(id);
               }}
@@ -518,25 +544,27 @@ export function App() {
                 try {
                   await api.deleteContact(id);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : String(err), 'error');
+                  showToast(err instanceof Error ? err.message : String(err), true);
                 }
               }}
             />
           )}
+
+          {activeView === 'history' && (
+            <HistoryView
+              conversations={conversations}
+              searchQuery={searchQuery}
+              onSelectConversation={(id) => {
+                setActiveConvId(id);
+                setShowThread(true);
+                setActiveView('chat');
+              }}
+              onNewChat={handleNewChat}
+              onDeleteConversation={handleDeleteConversation}
+            />
+          )}
         </div>
       </main>
-
-      <VoiceOverlay
-        open={voiceOpen}
-        config={config}
-        latestAssistantReply={
-          lastAssistantMsg
-            ? { id: lastAssistantMsg.id, text: lastAssistantMsg.content, streaming: lastAssistantMsg.streaming }
-            : null
-        }
-        onClose={() => setVoiceOpen(false)}
-        onSendVoicePrompt={(text) => sendPrompt(text, { viaVoice: true })}
-      />
 
       <SettingsModal
         open={settingsOpen}
@@ -550,10 +578,10 @@ export function App() {
 
       {toast && (
         <div
-          className={`animate-in-soft fixed right-5 bottom-5 z-50 rounded-xl border px-4 py-3 text-xs font-medium shadow-xl ${
-            toast.tone === 'amber' || toast.tone === 'error'
-              ? 'border-[#F3BF4C] bg-[#362E3E] text-[#F3BF4C]'
-              : 'border-[#6B587C] bg-[#362E3E] text-[#F7F5F9]'
+          className={`animate-in-soft fixed right-5 bottom-5 z-50 rounded-full px-5 py-2.5 text-xs font-medium shadow-lg ${
+            toast.strong
+              ? 'bg-[#35251C] text-[#FFFBF2]'
+              : 'border border-[#B59F8E] bg-[#FFFBF2] text-[#35251C]'
           }`}
         >
           {toast.text}
