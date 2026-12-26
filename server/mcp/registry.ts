@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { dbSyncAudit, dbSyncDraft, dbSyncPluginEnabled } from '../db.js';
 import { getState, persistState, sanitizeDraftForClient } from '../store.js';
 import { matchContact } from './contacts.js';
 import { gmailPlugin } from './plugins/gmail.js';
@@ -36,6 +37,7 @@ export function addAudit(entry: Omit<McpAuditEntry, 'id' | 'timestamp'>): McpAud
   s.auditLog.unshift(record);
   if (s.auditLog.length > 200) s.auditLog.length = 200;
   persistState();
+  dbSyncAudit(record);
   broadcast('mcp:audit', record);
   return record;
 }
@@ -80,6 +82,7 @@ export function togglePlugin(pluginId: PluginId, enabled: boolean): McpPluginMan
   }
   s.enabledPlugins[pluginId] = enabled;
   persistState();
+  dbSyncPluginEnabled(pluginId, enabled);
   addAudit({
     pluginId,
     method: 'plugin/toggle',
@@ -167,6 +170,7 @@ export function composeDraft(input: ComposeDraftInput): MessageDraft {
 
   s.drafts.unshift(draft);
   persistState();
+  dbSyncDraft(draft);
 
   addAudit({
     pluginId: input.pluginId,
@@ -210,6 +214,7 @@ export function updateDraft(
   draft.handoffUrl = adapter.buildHandoffUrl(draft);
   draft.updatedAt = new Date().toISOString();
   persistState();
+  dbSyncDraft(draft);
   broadcast('draft:updated', sanitizeDraftForClient(draft));
   return draft;
 }
@@ -224,6 +229,7 @@ export function cancelDraft(draftId: string): MessageDraft {
   draft.status = 'cancelled';
   draft.updatedAt = new Date().toISOString();
   persistState();
+  dbSyncDraft(draft);
 
   addAudit({
     pluginId: draft.pluginId,
@@ -279,6 +285,7 @@ export async function confirmAndSendDraft(
       draft.externalMessageId = result.externalId;
       draft.sentAt = draft.updatedAt;
       persistState();
+      dbSyncDraft(draft);
 
       addAudit({
         pluginId: draft.pluginId,
@@ -293,6 +300,7 @@ export async function confirmAndSendDraft(
     } else {
       draft.status = 'handed_off';
       persistState();
+      dbSyncDraft(draft);
 
       addAudit({
         pluginId: draft.pluginId,
@@ -312,6 +320,7 @@ export async function confirmAndSendDraft(
     draft.errorMessage = err instanceof Error ? err.message : String(err);
     draft.updatedAt = new Date().toISOString();
     persistState();
+    dbSyncDraft(draft);
 
     addAudit({
       pluginId: draft.pluginId,

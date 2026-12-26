@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { dbSyncTicketCounter, hydrateFromSupabase } from './db.js';
 import { DEFAULT_HELPDESK_KB, HelpdeskTicket, KbArticle } from './helpdesk.js';
 import { ProblemAnalysis } from './analyzer.js';
 import { Contact, McpAuditEntry, MessageDraft, PluginId } from './mcp/types.js';
@@ -132,11 +133,26 @@ export function persistStateNow(): void {
   }
 }
 
+export async function initStore(): Promise<'supabase' | 'local-json'> {
+  try {
+    const dbState = await hydrateFromSupabase();
+    if (dbState) {
+      state = dbState;
+      return 'supabase';
+    }
+  } catch (err) {
+    console.error('[Store] Supabase unavailable, falling back to local JSON:', err instanceof Error ? err.message : err);
+  }
+  getState();
+  return 'local-json';
+}
+
 export function getNextTicketId(): string {
   const s = getState();
   const id = `QLV-${s.ticketCounter}`;
   s.ticketCounter += 1;
   persistState();
+  dbSyncTicketCounter(s.ticketCounter);
   return id;
 }
 

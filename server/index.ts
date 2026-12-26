@@ -7,6 +7,17 @@ import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { getConfig, getPublicConfigStatus, updatePluginCredentials, updateRuntimeConfig } from './config.js';
+import {
+  dbDeleteContact,
+  dbDeleteConversation,
+  dbDeleteKbArticle,
+  dbDeleteTicket,
+  dbSyncContact,
+  dbSyncConversation,
+  dbSyncKbArticle,
+  dbSyncMessage,
+  dbSyncTicket,
+} from './db.js';
 import { attachGeminiLiveProxy, runAssistantTurn, testGeminiConnection } from './gemini.js';
 import { HelpdeskTicket, inferTicketMetadata, KbArticle, TicketCategory, TicketPriority, TicketStatus } from './helpdesk.js';
 import {
@@ -23,7 +34,7 @@ import {
   updateDraft,
 } from './mcp/registry.js';
 import { PluginId } from './mcp/types.js';
-import { AssistantMode, Conversation, getNextTicketId, getState, persistState, sanitizeDraftForClient, StoredMessage } from './store.js';
+import { AssistantMode, Conversation, getNextTicketId, getState, initStore, persistState, sanitizeDraftForClient, StoredMessage } from './store.js';
 
 const cfg = getConfig();
 const app = express();
@@ -75,6 +86,7 @@ function createSupportTicket(input: {
   const s = getState();
   s.tickets.unshift(ticket);
   persistState();
+  dbSyncTicket(ticket);
   broadcast('ticket:created', ticket);
   return ticket;
 }
@@ -142,6 +154,7 @@ app.post('/api/conversations', (req, res) => {
   const s = getState();
   s.conversations.unshift(conv);
   persistState();
+  dbSyncConversation(conv);
   broadcast('conversation:created', conv);
   res.status(201).json(conv);
 });
@@ -150,6 +163,7 @@ app.delete('/api/conversations/:id', (req, res) => {
   const s = getState();
   s.conversations = s.conversations.filter((c) => c.id !== req.params.id);
   persistState();
+  dbDeleteConversation(req.params.id);
   broadcast('conversation:deleted', { id: req.params.id });
   res.json({ ok: true });
 });
@@ -195,6 +209,7 @@ app.patch('/api/tickets/:id', (req, res) => {
   if (parsed.data.assignee) ticket.assignee = parsed.data.assignee.trim();
   ticket.updatedAt = new Date().toISOString();
   persistState();
+  dbSyncTicket(ticket);
   broadcast('ticket:updated', ticket);
   res.json(ticket);
 });
@@ -205,6 +220,7 @@ app.delete('/api/tickets/:id', (req, res) => {
   s.tickets = s.tickets.filter((t) => t.id !== req.params.id);
   if (s.tickets.length === before) return res.status(404).json({ error: 'Ticket not found' });
   persistState();
+  dbDeleteTicket(req.params.id);
   broadcast('ticket:deleted', { id: req.params.id });
   res.json({ ok: true });
 });
@@ -230,6 +246,7 @@ app.post('/api/helpdesk/kb', (req, res) => {
   const s = getState();
   s.kb.unshift(article);
   persistState();
+  dbSyncKbArticle(article);
   broadcast('kb:updated', s.kb);
   res.status(201).json(article);
 });
@@ -240,6 +257,7 @@ app.delete('/api/helpdesk/kb/:id', (req, res) => {
   s.kb = s.kb.filter((a) => a.id !== req.params.id);
   if (s.kb.length === before) return res.status(404).json({ error: 'Article not found' });
   persistState();
+  dbDeleteKbArticle(req.params.id);
   broadcast('kb:updated', s.kb);
   res.json({ ok: true });
 });
@@ -401,6 +419,7 @@ app.post('/api/contacts', (req, res) => {
   const s = getState();
   s.contacts.push(contact);
   persistState();
+  dbSyncContact(contact);
   broadcast('contacts:updated', s.contacts);
   res.status(201).json(contact);
 });
@@ -411,6 +430,7 @@ app.delete('/api/contacts/:id', (req, res) => {
   s.contacts = s.contacts.filter((c) => c.id !== req.params.id);
   if (s.contacts.length === before) return res.status(404).json({ error: 'Contact not found' });
   persistState();
+  dbDeleteContact(req.params.id);
   broadcast('contacts:updated', s.contacts);
   res.json({ ok: true });
 });
@@ -504,6 +524,8 @@ chatWss.on('connection', (ws) => {
       conv.updatedAt = userMsg.timestamp;
       conv.mode = mode;
       persistState();
+      dbSyncConversation(conv);
+      dbSyncMessage(conv.id, userMsg);
 
       const assistantMsgId = `msg-${crypto.randomBytes(4).toString('hex')}`;
       const streamId = msg.streamId || assistantMsgId;
@@ -614,6 +636,8 @@ chatWss.on('connection', (ws) => {
         conv.messages.push(assistantMsg);
         conv.updatedAt = assistantMsg.timestamp;
         persistState();
+        dbSyncConversation(conv);
+        dbSyncMessage(conv.id, assistantMsg);
 
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(
@@ -654,10 +678,14 @@ liveWss.on('connection', (ws) => {
   });
 });
 
-server.listen(cfg.port, () => {
-  console.log(`\n✦ QELVARA Server listening on http://localhost:${cfg.port}`);
-  console.log(`  WebSocket Chat: ws://localhost:${cfg.port}/ws`);
-  console.log(`  WebSocket Live: ws://localhost:${cfg.port}/ws/live`);
-  console.log(`  MCP JSON-RPC:   http://localhost:${cfg.port}/api/mcp/rpc`);
-  console.log(`  Gemini Mode:    ${cfg.geminiApiKey ? `LIVE (${cfg.geminiModel})` : 'KEY NOT SET (open Settings to connect)'}\n`);
-});
+(async () => {
+  const dbMode = await initStore();
+  server.listen(cfg.port, '0.0.0.0', () => {
+    console.log(`\n✦ QELVARA Server listening on http://0.0.0.0:${cfg.port}`);
+    console.log(`  Database:       ${dbMode.toUpperCase()}`);
+    console.log(`  WebSocket Chat: ws://localhost:${cfg.port}/ws`);
+    console.log(`  WebSocket Live: ws://localhost:${cfg.port}/ws/live`);
+    console.log(`  MCP JSON-RPC:   http://localhost:${cfg.port}/api/mcp/rpc`);
+    console.log(`  Gemini Mode:    ${cfg.geminiApiKey ? `LIVE (${cfg.geminiModel})` : 'KEY NOT SET (open Settings to connect)'}\n`);
+  });
+})();

@@ -7,6 +7,7 @@ export type TicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
 export type DraftStatus = 'pending_confirmation' | 'sent' | 'handed_off' | 'cancelled' | 'failed';
 
 export interface PublicConfig {
+  database?: 'supabase' | 'local-json';
   geminiConfigured: boolean;
   geminiModel: string;
   geminiLiveModel: string;

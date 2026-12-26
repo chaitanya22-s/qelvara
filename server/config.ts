@@ -10,6 +10,8 @@ export interface RuntimeConfig {
   geminiApiKey: string;
   geminiModel: string;
   geminiLiveModel: string;
+  supabaseUrl: string;
+  supabaseServiceRoleKey: string;
   gmailUser: string;
   gmailAppPassword: string;
   gmailAccessToken: string;
@@ -26,6 +28,8 @@ const config: RuntimeConfig = {
   geminiApiKey: (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim(),
   geminiModel: (process.env.GEMINI_MODEL || 'gemini-3-flash-preview').trim(),
   geminiLiveModel: (process.env.GEMINI_LIVE_MODEL || 'gemini-3.8-live').trim(),
+  supabaseUrl: (process.env.SUPABASE_URL || '').trim(),
+  supabaseServiceRoleKey: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
   gmailUser: (process.env.GMAIL_USER || '').trim(),
   gmailAppPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim(),
   gmailAccessToken: (process.env.GMAIL_ACCESS_TOKEN || '').trim(),
@@ -42,6 +46,10 @@ export function getConfig(): RuntimeConfig {
 
 export function hasGeminiKey(): boolean {
   return config.geminiApiKey.length > 0;
+}
+
+export function isSupabaseConfigured(): boolean {
+  return Boolean(config.supabaseUrl && config.supabaseServiceRoleKey);
 }
 
 export function isGmailLive(): boolean {
@@ -159,6 +167,7 @@ export function updatePluginCredentials(
 
 export function getPublicConfigStatus() {
   return {
+    database: isSupabaseConfigured() ? 'supabase' : 'local-json',
     geminiConfigured: hasGeminiKey(),
     geminiModel: config.geminiModel,
     geminiLiveModel: config.geminiLiveModel,
